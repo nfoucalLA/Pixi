@@ -12,6 +12,12 @@ export interface LevelDefinition {
 	readonly playerStart: { readonly column: number; readonly row: number };
 }
 
+/** Values displayed by the HUD. */
+export interface GameStats {
+	readonly diamondsCollected: number;
+	readonly secondsLeft: number;
+}
+
 export interface Point {
 	x: number;
 	y: number;

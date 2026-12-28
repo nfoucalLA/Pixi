@@ -17,3 +17,8 @@ export const CellType = {
 } as const;
 
 export type CellType = (typeof CellType)[keyof typeof CellType];
+
+/** Cells the player cannot walk into. */
+export function isSolidCell(cell: CellType): boolean {
+	return cell === CellType.Wall || cell === CellType.MagicWall || cell === CellType.Boulder;
+}

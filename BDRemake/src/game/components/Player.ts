@@ -135,8 +135,14 @@ export class Player {
 	 * The direction is only read once the player has reached its current target cell,
 	 * so a move is never interrupted. Leftover distance of the frame is carried over
 	 * to the next move to keep the speed constant when a key is held.
+	 * Moves toward cells for which `isBlocked` returns true are refused.
 	 */
-	public update(movementDirection: Point, deltaSeconds: number, worldSize: Size): void {
+	public update(
+		movementDirection: Point,
+		deltaSeconds: number,
+		worldSize: Size,
+		isBlocked: (column: number, row: number) => boolean,
+	): void {
 		const { position, velocity, cell } = this.state;
 
 		const columns = Math.floor(worldSize.width / this.tileSize);
@@ -162,7 +168,7 @@ export class Player {
 				const isIdle = movementDirection.x === 0 && movementDirection.y === 0;
 				const isOutOfBounds = nextColumn < 0 || nextColumn >= columns || nextRow < 0 || nextRow >= rows;
 
-				if (isIdle || isOutOfBounds) {
+				if (isIdle || isOutOfBounds || isBlocked(nextColumn, nextRow)) {
 					break;
 				}
 

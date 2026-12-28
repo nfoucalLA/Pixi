@@ -1,32 +1,30 @@
-import { useTick } from "@pixi/react";
-import { type AnimatedSprite, Container, Graphics, type Ticker } from "pixi.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useApplication, useTick } from "@pixi/react";
+import type { AnimatedSprite, Container, Graphics, Ticker } from "pixi.js";
+import type { Viewport } from "pixi-viewport";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { PIXEL_SCALE } from "@/game/config/camera";
+import { CellType, isSolidCell } from "@/game/config/CellType";
+import { DEFAULT_TIME_LIMIT_SECONDS, INTRO_REVEAL_EASING_POWER, INTRO_REVEAL_SECONDS } from "@/game/config/gameRules";
 import { Keyboard } from "@/game/input/Keyboard";
 import { PlayerAnimator } from "@/game/rendering/PlayerAnimator";
+import { TileLayer } from "@/game/rendering/TileLayer";
 import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
-import type { LevelDefinition, Rectangle, Size } from "@/game/types";
+import type { TileTextures } from "@/game/rendering/tileTextures";
+import { CAVE_TICK_SECONDS, CaveSimulation } from "@/game/simulation/CaveSimulation";
+import type { GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
 import { Player } from "./Player";
 import { PLAYER_DEFINITION } from "./playerDefinition";
-import { clamp } from "./worldUtils";
-import bdcffText from "@/assets/BoulderDash01.bd?raw"; // BoulderDash level 1 BDCFF format
-import { BDCFFParser } from "@/game/config/LevelParser/BDCFF_Parser";
 
 // DEBUG: Show player hitbox for debugging purposes.
 const SHOW_PLAYER_HITBOX = false;
 
-const parser = new BDCFFParser();
-const game = parser.parse(bdcffText);
-
-console.log(game.caves.length);
-console.log(game.caves[0].name);
-console.log(game.caves[0].map);
-
 export interface GameWorldProps {
 	level: LevelDefinition;
 	playerAnimations: PlayerAnimations;
-	viewportWidth: number;
-	viewportHeight: number;
+	tileTextures: TileTextures;
+	/** Called only when a displayed value (diamonds, whole seconds left) changes. */
+	onStatsChange: (stats: GameStats) => void;
 }
 
 /**
@@ -38,12 +36,27 @@ export interface GameWorldProps {
  * Pixi objects are updated from the logical state and are used only
  * for rendering.
  */
-export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeight }: GameWorldProps) {
-	const worldRef = useRef<Container>(null);
+export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange }: GameWorldProps) {
+	const { app } = useApplication();
+
+	// Screen size in CSS pixels, following the canvas (resized by the Application's `resizeTo`).
+	const [screenSize, setScreenSize] = useState<Size>(() => ({ width: app.screen.width, height: app.screen.height }));
+	const { width: viewportWidth, height: viewportHeight } = screenSize;
+	const cameraRef = useRef<Viewport>(null);
+	const tileLayerHostRef = useRef<Container>(null);
+	const tileLayerRef = useRef<TileLayer | null>(null);
+	const caveTickAccumulatorRef = useRef(0);
+	const introElapsedRef = useRef<number | null>(null);
+	const diamondsCollectedRef = useRef(0);
+	const timeRemainingRef = useRef(DEFAULT_TIME_LIMIT_SECONDS);
+	const reportedStatsRef = useRef<GameStats | null>(null);
 	const playerSpriteRef = useRef<AnimatedSprite>(null);
 	const playerHitboxGraphicsRef = useRef<Graphics>(null);
 
 	const keyboard = useMemo(() => new Keyboard(), []);
+
+	// Mutable copy of the level map: the cave state changes while playing.
+	const simulation = useMemo(() => new CaveSimulation(level.map), [level.map]);
 	const playerAnimator = useMemo(() => new PlayerAnimator(playerAnimations), [playerAnimations]);
 
 	/*
@@ -54,6 +67,8 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 
 	const worldWidth = level.widthInTiles * level.tileSize;
 	const worldHeight = level.heightInTiles * level.tileSize;
+
+	const zoom = PIXEL_SCALE;
 
 	const worldSize = useMemo<Size>(
 		() => ({
@@ -90,24 +105,53 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 	}, [player]);
 
 	/**
-	 * Positions the camera so that it follows the center of the logical player hitbox.
+	 * Centers the camera on the logical player hitbox. The clamp plugin keeps it inside the world.
 	 */
 	const updateCamera = useCallback(
-		(world: Container, playerHitbox: Rectangle): void => {
-			const playerCenterX = playerHitbox.x + playerHitbox.width / 2;
-			const playerCenterY = playerHitbox.y + playerHitbox.height / 2;
+		(camera: Viewport, playerHitbox: Rectangle, elapsedMS: number): void => {
+			camera.moveCenter(playerHitbox.x + playerHitbox.width / 2, playerHitbox.y + playerHitbox.height / 2);
 
-			const desiredCameraX = viewportWidth / 2 - playerCenterX;
-			const desiredCameraY = viewportHeight / 2 - playerCenterY;
+			// The viewport is driven manually (noTicker) so the clamp is applied before this frame is rendered.
+			camera.update(elapsedMS);
 
-			const minimumCameraX = Math.min(0, viewportWidth - worldWidth);
-			const minimumCameraY = Math.min(0, viewportHeight - worldHeight);
-
-			world.x = clamp(desiredCameraX, minimumCameraX, 0);
-			world.y = clamp(desiredCameraY, minimumCameraY, 0);
+			// Snap to the device pixel grid to avoid shimmering on nearest-filtered pixel-art.
+			const resolution = app.renderer.resolution;
+			camera.x = Math.round(camera.x * resolution) / resolution;
+			camera.y = Math.round(camera.y * resolution) / resolution;
 		},
-		[viewportHeight, viewportWidth, worldHeight, worldWidth],
+		[app],
 	);
+
+	/*
+	 * Configure the camera: fixed pixel-art zoom, clamped to the world bounds.
+	 * No drag/wheel/pinch plugins are enabled, the camera only follows the player.
+	 */
+	useLayoutEffect(() => {
+		const camera = cameraRef.current;
+
+		if (!camera) {
+			return;
+		}
+
+		camera.resize(viewportWidth, viewportHeight, worldWidth, worldHeight);
+		camera.setZoom(zoom);
+		camera.clamp({ direction: "all", underflow: "center" });
+
+		return () => {
+			camera.plugins.remove("clamp");
+		};
+	}, [viewportHeight, viewportWidth, worldHeight, worldWidth, zoom]);
+
+	useEffect(() => {
+		const onResize = (): void => setScreenSize({ width: app.screen.width, height: app.screen.height });
+
+		onResize();
+		app.renderer.on("resize", onResize);
+
+		return () => {
+			app.renderer.off("resize", onResize);
+		};
+	}, [app]);
 
 	/*
 	 * Attach keyboard inputs.
@@ -133,10 +177,10 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 			playerAnimator.reset(playerSpriteRef.current);
 		}
 
-		const world = worldRef.current;
+		const camera = cameraRef.current;
 
-		if (world) {
-			updateCamera(world, playerHitbox);
+		if (camera) {
+			updateCamera(camera, playerHitbox, 0);
 		}
 	}, [
 		level.id,
@@ -149,26 +193,34 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 		updateCamera,
 	]);
 
-	/**
-	 * Draws the game map background.
+	/*
+	 * Build the tile layer from the cave state.
 	 */
-	const drawMap = useCallback(
-		(graphics: Graphics): void => {
-			graphics.clear();
-			graphics.rect(0, 0, worldWidth, worldHeight).fill({ color: 0x17211c });
+	useLayoutEffect(() => {
+		const tileLayerHost = tileLayerHostRef.current;
 
-			for (let row = 0; row < level.heightInTiles; row += 1) {
-				for (let column = 0; column < level.widthInTiles; column += 1) {
-					const isDark = (column + row) % 2 === 0;
-					const color = isDark ? 0x24352b : 0x2a3d31;
-					graphics.rect(column * level.tileSize, row * level.tileSize, level.tileSize, level.tileSize).fill({ color });
-				}
-			}
+		if (!tileLayerHost) {
+			return;
+		}
 
-			graphics.rect(0, 0, worldWidth, worldHeight).stroke({ color: 0xd6b45a, width: 2, alignment: 0 });
-		},
-		[level.heightInTiles, level.tileSize, level.widthInTiles, worldHeight, worldWidth],
-	);
+		const tileLayer = new TileLayer(simulation.cells, level.tileSize, tileTextures);
+		tileLayerHost.addChild(tileLayer.container);
+		tileLayerRef.current = tileLayer;
+		caveTickAccumulatorRef.current = 0;
+
+		// The cave starts empty; the game loop uncovers it, then hands over to the gameplay.
+		tileLayer.cover();
+		introElapsedRef.current = 0;
+
+		if (playerSpriteRef.current) {
+			playerSpriteRef.current.visible = false;
+		}
+
+		return () => {
+			tileLayerRef.current = null;
+			tileLayer.destroy();
+		};
+	}, [level.tileSize, simulation, tileTextures]);
 
 	/**
 	 * Draws the player hitbox around the local Graphics origin.
@@ -190,6 +242,67 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 		[player],
 	);
 
+	const isBlocked = useCallback((column: number, row: number): boolean => isSolidCell(simulation.cells[row][column]), [simulation]);
+
+	/**
+	 * Whether the player's hitbox, or the cell it is moving toward, covers the given cell.
+	 * Falling objects must not enter these cells.
+	 */
+	const isOccupiedByPlayer = useCallback(
+		(column: number, row: number): boolean => {
+			const { cell } = player.state;
+
+			if (cell.column === column && cell.row === row) {
+				return true;
+			}
+
+			const hitbox = player.getHitbox();
+			const { tileSize } = level;
+
+			return (
+				hitbox.x < (column + 1) * tileSize &&
+				hitbox.x + hitbox.width > column * tileSize &&
+				hitbox.y < (row + 1) * tileSize &&
+				hitbox.y + hitbox.height > row * tileSize
+			);
+		},
+		[level, player],
+	);
+
+	const publishStats = useCallback((): void => {
+		const stats: GameStats = {
+			diamondsCollected: diamondsCollectedRef.current,
+			secondsLeft: Math.ceil(timeRemainingRef.current),
+		};
+		const reported = reportedStatsRef.current;
+
+		if (reported?.diamondsCollected === stats.diamondsCollected && reported.secondsLeft === stats.secondsLeft) {
+			return;
+		}
+
+		reportedStatsRef.current = stats;
+		onStatsChange(stats);
+	}, [onStatsChange]);
+
+	// A new cave state restarts the counters.
+	useLayoutEffect(() => {
+		diamondsCollectedRef.current = 0;
+		timeRemainingRef.current = DEFAULT_TIME_LIMIT_SECONDS;
+		reportedStatsRef.current = null;
+		publishStats();
+	}, [simulation, publishStats]);
+
+	const updateTileCell = useCallback(
+		(column: number, row: number): void => {
+			tileLayerRef.current?.setCell(column, row, simulation.cells[row][column]);
+		},
+		[simulation],
+	);
+
+	const startTileMotion = useCallback((fromColumn: number, fromRow: number, toColumn: number, toRow: number): void => {
+		tileLayerRef.current?.startMotion(fromColumn, fromRow, toColumn, toRow);
+	}, []);
+
 	/**
 	 * Main game loop.
 	 *
@@ -197,15 +310,16 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 	 *
 	 * 1. Read inputs.
 	 * 2. Update the logical player state.
-	 * 3. Synchronize the Pixi rendering.
-	 * 4. Update the camera.
+	 * 3. Dig the cell the player enters and advance the cave physics.
+	 * 4. Synchronize the Pixi rendering.
+	 * 5. Update the camera.
 	 */
 	const gameLoop = useCallback(
 		(ticker: Ticker): void => {
-			const world = worldRef.current;
+			const camera = cameraRef.current;
 			const playerSprite = playerSpriteRef.current;
 
-			if (!world || !playerSprite) {
+			if (!camera || !playerSprite) {
 				return;
 			}
 
@@ -214,9 +328,57 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 			 */
 			const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.05);
 
+			const introElapsed = introElapsedRef.current;
+			const tileLayer = tileLayerRef.current;
+
+			if (introElapsed !== null && tileLayer) {
+				const elapsed = introElapsed + deltaSeconds;
+				const progress = Math.min(1, elapsed / INTRO_REVEAL_SECONDS);
+				// Ease-out: many cells at first, then fewer and fewer.
+				const easedProgress = 1 - (1 - progress) ** INTRO_REVEAL_EASING_POWER;
+				const targetCount = Math.ceil(tileLayer.cellCount * easedProgress);
+
+				introElapsedRef.current = tileLayer.revealCells(targetCount) ? null : elapsed;
+
+				if (introElapsedRef.current === null) {
+					playerSprite.visible = true;
+				}
+
+				// No input, timer or cave physics until the whole cave is uncovered.
+				updateCamera(camera, synchronizePlayerRendering(), ticker.deltaMS);
+
+				return;
+			}
+
 			const movementDirection = keyboard.getMovementDirection();
 
-			player.update(movementDirection, deltaSeconds, worldSize);
+			player.update(movementDirection, deltaSeconds, worldSize, isBlocked);
+
+			const { cell: playerCell } = player.state;
+
+			const enteredDiamond = simulation.cells[playerCell.row]?.[playerCell.column] === CellType.Diamond;
+
+			if (simulation.clearCell(playerCell.column, playerCell.row)) {
+				updateTileCell(playerCell.column, playerCell.row);
+
+				if (enteredDiamond) {
+					diamondsCollectedRef.current += 1;
+				}
+			}
+
+			timeRemainingRef.current = Math.max(0, timeRemainingRef.current - deltaSeconds);
+			publishStats();
+
+			caveTickAccumulatorRef.current += deltaSeconds;
+
+			while (caveTickAccumulatorRef.current >= CAVE_TICK_SECONDS) {
+				caveTickAccumulatorRef.current -= CAVE_TICK_SECONDS;
+				tileLayerRef.current?.finishMotions();
+				simulation.step(isOccupiedByPlayer, updateTileCell, startTileMotion);
+			}
+
+			// The cave state is one tick ahead of the display: slide the moved objects toward it.
+			tileLayerRef.current?.updateMotions(caveTickAccumulatorRef.current / CAVE_TICK_SECONDS);
 
 			/*
 			 * Synchronize the Pixi representation with the updated logical state.
@@ -228,23 +390,44 @@ export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeig
 			/*
 			 * Follow the logical hitbox rather than the visual sprite bounds.
 			 */
-			updateCamera(world, playerHitbox);
+			updateCamera(camera, playerHitbox, ticker.deltaMS);
 		},
-		[keyboard, player, playerAnimator, synchronizePlayerRendering, updateCamera, worldSize],
+		[
+			isBlocked,
+			isOccupiedByPlayer,
+			keyboard,
+			player,
+			playerAnimator,
+			publishStats,
+			simulation,
+			startTileMotion,
+			synchronizePlayerRendering,
+			updateCamera,
+			updateTileCell,
+			worldSize,
+		],
 	);
 
 	// Game loop ticker subscription.
 	useTick(gameLoop);
 
 	return (
-		<pixiContainer ref={worldRef}>
-			<pixiGraphics draw={drawMap} />
+		<pixiViewport
+			ref={cameraRef}
+			events={app.renderer.events}
+			screenWidth={viewportWidth}
+			screenHeight={viewportHeight}
+			worldWidth={worldWidth}
+			worldHeight={worldHeight}
+			noTicker
+		>
+			<pixiContainer ref={tileLayerHostRef} />
 
 			{/* Main player visual representation. Advanced manually from the game loop (autoUpdate=false). */}
 			<pixiAnimatedSprite ref={playerSpriteRef} textures={playerAnimations.idle} anchor={player.getAnchor()} autoUpdate={false} />
 
 			{/* Temporary hitbox debug display */}
 			{SHOW_PLAYER_HITBOX && <pixiGraphics ref={playerHitboxGraphicsRef} draw={drawPlayerHitbox} />}
-		</pixiContainer>
+		</pixiViewport>
 	);
 }
