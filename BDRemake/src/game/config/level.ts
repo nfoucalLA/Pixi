@@ -1,5 +1,5 @@
 // Generated from BoulderDash01.bd (difficulty level 1).
-import type { LevelDefinition } from "../types";
+import type { LevelDefinition } from "@/game/types";
 import { CellType } from "./CellType";
 
 const {

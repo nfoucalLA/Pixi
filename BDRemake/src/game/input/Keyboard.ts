@@ -6,7 +6,8 @@ export interface MovementDirection {
 const CONTROLLED_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 export class Keyboard {
-	private readonly pressedKeys = new Set<string>();
+	// Ordered by press time: the last entry is the most recent key.
+	private readonly pressedKeys: string[] = [];
 
 	private readonly handleKeyDown = (event: KeyboardEvent): void => {
 		if (!CONTROLLED_KEYS.has(event.code)) {
@@ -14,7 +15,9 @@ export class Keyboard {
 		}
 
 		event.preventDefault();
-		this.pressedKeys.add(event.code);
+		if (!this.pressedKeys.includes(event.code)) {
+			this.pressedKeys.push(event.code);
+		}
 	};
 
 	private readonly handleKeyUp = (event: KeyboardEvent): void => {
@@ -23,11 +26,14 @@ export class Keyboard {
 		}
 
 		event.preventDefault();
-		this.pressedKeys.delete(event.code);
+		const index = this.pressedKeys.indexOf(event.code);
+		if (index !== -1) {
+			this.pressedKeys.splice(index, 1);
+		}
 	};
 
 	private readonly handleBlur = (): void => {
-		this.pressedKeys.clear();
+		this.pressedKeys.length = 0;
 	};
 
 	public attach(): void {
@@ -41,34 +47,22 @@ export class Keyboard {
 		window.removeEventListener("keyup", this.handleKeyUp);
 		window.removeEventListener("blur", this.handleBlur);
 
-		this.pressedKeys.clear();
+		this.pressedKeys.length = 0;
 	}
 
 	public getMovementDirection(): MovementDirection {
-		let x = 0;
-		let y = 0;
-
-		if (this.pressedKeys.has("ArrowLeft")) {
-			x -= 1;
+		// Single axis only (no diagonals): the most recently pressed key wins.
+		switch (this.pressedKeys[this.pressedKeys.length - 1]) {
+			case "ArrowLeft":
+				return { x: -1, y: 0 };
+			case "ArrowRight":
+				return { x: 1, y: 0 };
+			case "ArrowUp":
+				return { x: 0, y: -1 };
+			case "ArrowDown":
+				return { x: 0, y: 1 };
+			default:
+				return { x: 0, y: 0 };
 		}
-		if (this.pressedKeys.has("ArrowRight")) {
-			x += 1;
-		}
-		if (this.pressedKeys.has("ArrowUp")) {
-			y -= 1;
-		}
-		if (this.pressedKeys.has("ArrowDown")) {
-			y += 1;
-		}
-
-		// Avoid diagonal movement being faster.
-		const length = Math.hypot(x, y);
-
-		if (length > 0) {
-			x /= length;
-			y /= length;
-		}
-
-		return { x, y };
 	}
 }

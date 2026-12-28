@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 
-import arnoDash01 from "../../../assets/ArnoDash01.bd?raw";
-import boulderDash01 from "../../../assets/BoulderDash01.bd?raw";
-import boulderDash01NoOne from "../../../assets/BoulderDash01_NoOne16BD.bd?raw";
-import boulderDash02 from "../../../assets/BoulderDash02.bd?raw";
-import boulderDash02Super from "../../../assets/BoulderDash02_SuperBD.bd?raw";
+import arnoDash01 from "@/assets/ArnoDash01.bd?raw";
+import boulderDash01 from "@/assets/BoulderDash01.bd?raw";
+import boulderDash01NoOne from "@/assets/BoulderDash01_NoOne16BD.bd?raw";
+import boulderDash02 from "@/assets/BoulderDash02.bd?raw";
+import boulderDash02Super from "@/assets/BoulderDash02_SuperBD.bd?raw";
 import { BDCFFParser } from "./BDCFF_Parser";
 import { buildCaveMap } from "./caveMap";
 

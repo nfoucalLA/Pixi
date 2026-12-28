@@ -1,4 +1,4 @@
-import type { Point, Rectangle, Size } from "../types";
+import type { Point, Rectangle, Size } from "@/game/types";
 
 export function clamp(value: number, minimum: number, maximum: number): number {
 	if (maximum < minimum) {

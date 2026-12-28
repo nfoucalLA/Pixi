@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import boulderDash01 from "../../../assets/BoulderDash01.bd?raw";
-import { CellType } from "../CellType";
+import boulderDash01 from "@/assets/BoulderDash01.bd?raw";
+import { CellType } from "@/game/config/CellType";
 import { BDCFFParser } from "./BDCFF_Parser";
 import { createLevelDefinitions } from "./levelFactory";
 

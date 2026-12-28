@@ -1,18 +1,19 @@
 import { useTick } from "@pixi/react";
-import { Container, Graphics, Sprite, type Texture, type Ticker } from "pixi.js";
+import { type AnimatedSprite, Container, Graphics, type Ticker } from "pixi.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import { Keyboard } from "../input/Keyboard";
-import { createAdventurerTexture } from "../rendering/createAdventurerTexture";
-import type { LevelDefinition, Rectangle, Size } from "../types";
+import { Keyboard } from "@/game/input/Keyboard";
+import { PlayerAnimator } from "@/game/rendering/PlayerAnimator";
+import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
+import type { LevelDefinition, Rectangle, Size } from "@/game/types";
 import { Player } from "./Player";
 import { PLAYER_DEFINITION } from "./playerDefinition";
 import { clamp } from "./worldUtils";
-import bdcffText from "../../assets/BoulderDash01.bd?raw"; // BoulderDash level 1 BDCFF format
-import { BDCFFParser } from "../config/LevelParser/BDCFF_Parser";
+import bdcffText from "@/assets/BoulderDash01.bd?raw"; // BoulderDash level 1 BDCFF format
+import { BDCFFParser } from "@/game/config/LevelParser/BDCFF_Parser";
 
 // DEBUG: Show player hitbox for debugging purposes.
-const SHOW_PLAYER_HITBOX = true;
+const SHOW_PLAYER_HITBOX = false;
 
 const parser = new BDCFFParser();
 const game = parser.parse(bdcffText);
@@ -23,6 +24,7 @@ console.log(game.caves[0].map);
 
 export interface GameWorldProps {
 	level: LevelDefinition;
+	playerAnimations: PlayerAnimations;
 	viewportWidth: number;
 	viewportHeight: number;
 }
@@ -36,14 +38,13 @@ export interface GameWorldProps {
  * Pixi objects are updated from the logical state and are used only
  * for rendering.
  */
-export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldProps) {
+export function GameWorld({ level, playerAnimations, viewportWidth, viewportHeight }: GameWorldProps) {
 	const worldRef = useRef<Container>(null);
-	const playerSpriteRef = useRef<Sprite>(null);
+	const playerSpriteRef = useRef<AnimatedSprite>(null);
 	const playerHitboxGraphicsRef = useRef<Graphics>(null);
 
 	const keyboard = useMemo(() => new Keyboard(), []);
-
-	const adventurerTexture = useMemo<Texture>(() => createAdventurerTexture(), []);
+	const playerAnimator = useMemo(() => new PlayerAnimator(playerAnimations), [playerAnimations]);
 
 	/*
 	 * Player.state.position represents the top-left corner of the logical hitbox in world coordinates.
@@ -62,8 +63,6 @@ export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldPro
 		[worldWidth, worldHeight],
 	);
 
-	const playerAnchor = player.getAnchor();
-
 	/**
 	 * Synchronizes the Pixi display objects with the logical player state.
 	 * This function does not update the simulation.
@@ -77,6 +76,9 @@ export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldPro
 		if (playerSprite) {
 			playerSprite.x = spritePosition.x;
 			playerSprite.y = spritePosition.y;
+
+			// The art faces right; mirror around the anchor when facing left.
+			playerSprite.scale.x = player.state.facing;
 		}
 
 		if (playerHitboxGraphics) {
@@ -119,32 +121,33 @@ export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldPro
 	}, [keyboard]);
 
 	/*
-	 * Destroy the dynamically created player texture when the component is unmounted.
-	 */
-	useEffect(() => {
-		return () => {
-			adventurerTexture.destroy(true);
-		};
-	}, [adventurerTexture]);
-
-	/*
 	 * Reset the logical player state when the level or its spawn position changes.
-	 * The level spawn position represents the top-left corner of the player hitbox.
+	 * The level spawn position is the cell the player starts on.
 	 */
 	useLayoutEffect(() => {
-		player.reset({
-			x: level.playerStart.column * level.tileSize,
-			y: level.playerStart.row * level.tileSize,
-		});
+		player.reset({ column: level.playerStart.column, row: level.playerStart.row }, level.tileSize);
 
 		const playerHitbox = synchronizePlayerRendering();
+
+		if (playerSpriteRef.current) {
+			playerAnimator.reset(playerSpriteRef.current);
+		}
 
 		const world = worldRef.current;
 
 		if (world) {
 			updateCamera(world, playerHitbox);
 		}
-	}, [level.id, level.playerStart.column, level.playerStart.row, level.tileSize, player, synchronizePlayerRendering, updateCamera]);
+	}, [
+		level.id,
+		level.playerStart.column,
+		level.playerStart.row,
+		level.tileSize,
+		player,
+		playerAnimator,
+		synchronizePlayerRendering,
+		updateCamera,
+	]);
 
 	/**
 	 * Draws the game map background.
@@ -220,12 +223,14 @@ export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldPro
 			 */
 			const playerHitbox = synchronizePlayerRendering();
 
+			playerAnimator.update(playerSprite, ticker, player.isRunning());
+
 			/*
 			 * Follow the logical hitbox rather than the visual sprite bounds.
 			 */
 			updateCamera(world, playerHitbox);
 		},
-		[keyboard, player, synchronizePlayerRendering, updateCamera, worldSize],
+		[keyboard, player, playerAnimator, synchronizePlayerRendering, updateCamera, worldSize],
 	);
 
 	// Game loop ticker subscription.
@@ -235,14 +240,8 @@ export function GameWorld({ level, viewportWidth, viewportHeight }: GameWorldPro
 		<pixiContainer ref={worldRef}>
 			<pixiGraphics draw={drawMap} />
 
-			{/* Main player visual representation */}
-			<pixiSprite
-				ref={playerSpriteRef}
-				texture={adventurerTexture}
-				width={player.visual.spriteSize.width}
-				height={player.visual.spriteSize.height}
-				anchor={playerAnchor}
-			/>
+			{/* Main player visual representation. Advanced manually from the game loop (autoUpdate=false). */}
+			<pixiAnimatedSprite ref={playerSpriteRef} textures={playerAnimations.idle} anchor={player.getAnchor()} autoUpdate={false} />
 
 			{/* Temporary hitbox debug display */}
 			{SHOW_PLAYER_HITBOX && <pixiGraphics ref={playerHitboxGraphicsRef} draw={drawPlayerHitbox} />}

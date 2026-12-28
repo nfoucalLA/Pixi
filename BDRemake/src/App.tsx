@@ -1,15 +1,23 @@
 import { Application, extend } from "@pixi/react";
-import { Graphics, Container, Sprite } from "pixi.js";
+import { AnimatedSprite, Container, Graphics } from "pixi.js";
+import { useEffect, useState } from "react";
 
 import { GameWorld } from "./game/components/GameWorld";
 import { level01 } from "./game/config/level";
+import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/playerAnimations";
 
-extend({ Container, Graphics, Sprite });
+extend({ AnimatedSprite, Container, Graphics });
 
 const VIEWPORT_WIDTH = 960;
 const VIEWPORT_HEIGHT = 540;
 
 export default function App() {
+	const [playerAnimations, setPlayerAnimations] = useState<PlayerAnimations | null>(null);
+
+	useEffect(() => {
+		void loadPlayerAnimations().then(setPlayerAnimations);
+	}, []);
+
 	return (
 		<main className="application">
 			<h1>Boulder Dash Pixi</h1>
@@ -23,7 +31,14 @@ export default function App() {
 					resolution={window.devicePixelRatio}
 					autoDensity
 				>
-					<GameWorld level={level01} viewportWidth={VIEWPORT_WIDTH} viewportHeight={VIEWPORT_HEIGHT} />
+					{playerAnimations && (
+						<GameWorld
+							level={level01}
+							playerAnimations={playerAnimations}
+							viewportWidth={VIEWPORT_WIDTH}
+							viewportHeight={VIEWPORT_HEIGHT}
+						/>
+					)}
 				</Application>
 			</div>
 		</main>

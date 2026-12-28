@@ -1,5 +1,9 @@
-import type { Point, Rectangle, Size } from "../types";
-import { clampRectanglePositionToWorld } from "./worldUtils";
+import type { Point, Rectangle, Size } from "@/game/types";
+
+export interface GridCell {
+	column: number;
+	row: number;
+}
 
 const PLAYER_ANCHORS: Record<PlayerAnchorPreset, Point> = {
 	"top-left": {
@@ -25,7 +29,7 @@ export interface PlayerPhysicsDefinition {
 	readonly hitboxSize: Size;
 
 	/**
-	 * Maximum horizontal and vertical movement speed, expressed in world pixels per second.
+	 * Speed at which the player slides toward the next cell, expressed in world pixels per second.
 	 */
 	readonly speed: number;
 }
@@ -55,13 +59,29 @@ export interface PlayerDefinition {
 export interface PlayerState {
 	/**
 	 * Top-left corner of the logical hitbox in world coordinates.
+	 * Interpolated between cells while the player is moving.
 	 */
 	position: Point;
+
+	/**
+	 * Cell the player occupies, or is currently moving toward.
+	 */
+	cell: GridCell;
 
 	/**
 	 * Current velocity in world pixels per second.
 	 */
 	velocity: Point;
+
+	/**
+	 * Horizontal direction the player faces: 1 for right, -1 for left.
+	 */
+	facing: 1 | -1;
+
+	/**
+	 * Whether a movement key is held, even if the player is blocked.
+	 */
+	hasMovementInput: boolean;
 
 	/**
 	 * Will be used later by platform physics.
@@ -77,10 +97,15 @@ export class Player {
 	public readonly physics: PlayerPhysicsDefinition;
 	public readonly visual: PlayerVisualDefinition;
 
+	private tileSize = 1;
+
 	constructor(initialPosition: Point, physics: PlayerPhysicsDefinition, visual: PlayerVisualDefinition) {
 		this.state = {
 			position: { ...initialPosition },
+			cell: { column: 0, row: 0 },
 			velocity: { x: 0, y: 0 },
+			facing: 1,
+			hasMovementInput: false,
 			grounded: false,
 		};
 		this.physics = physics;
@@ -88,36 +113,98 @@ export class Player {
 	}
 
 	/**
-	 * Puts the player back at the given hitbox top-left position with no velocity.
+	 * Puts the player back on the given cell, with its hitbox centered in the tile and no velocity.
 	 */
-	public reset(position: Point): void {
-		this.state.position.x = position.x;
-		this.state.position.y = position.y;
+	public reset(cell: GridCell, tileSize: number): void {
+		this.tileSize = tileSize;
+		this.state.cell.column = cell.column;
+		this.state.cell.row = cell.row;
+
+		const cellPosition = this.getCellPosition(cell);
+		this.state.position.x = cellPosition.x;
+		this.state.position.y = cellPosition.y;
 		this.state.velocity.x = 0;
 		this.state.velocity.y = 0;
+		this.state.hasMovementInput = false;
 		this.state.grounded = false;
 	}
 
 	/**
 	 * Updates the logical state from the input. Knows nothing about Pixi.
+	 *
+	 * The direction is only read once the player has reached its current target cell,
+	 * so a move is never interrupted. Leftover distance of the frame is carried over
+	 * to the next move to keep the speed constant when a key is held.
 	 */
 	public update(movementDirection: Point, deltaSeconds: number, worldSize: Size): void {
-		const { position, velocity } = this.state;
+		const { position, velocity, cell } = this.state;
 
-		velocity.x = movementDirection.x * this.physics.speed;
-		velocity.y = movementDirection.y * this.physics.speed;
+		const columns = Math.floor(worldSize.width / this.tileSize);
+		const rows = Math.floor(worldSize.height / this.tileSize);
 
-		const clampedPosition = clampRectanglePositionToWorld(
-			{
-				x: position.x + velocity.x * deltaSeconds,
-				y: position.y + velocity.y * deltaSeconds,
-			},
-			this.physics.hitboxSize,
-			worldSize,
-		);
+		this.state.hasMovementInput = movementDirection.x !== 0 || movementDirection.y !== 0;
 
-		position.x = clampedPosition.x;
-		position.y = clampedPosition.y;
+		if (movementDirection.x !== 0) {
+			this.state.facing = movementDirection.x > 0 ? 1 : -1;
+		}
+
+		let remainingDistance = this.physics.speed * deltaSeconds;
+
+		while (remainingDistance > 0) {
+			const target = this.getCellPosition(cell);
+			const deltaX = target.x - position.x;
+			const deltaY = target.y - position.y;
+			const distanceToTarget = Math.abs(deltaX) + Math.abs(deltaY);
+
+			if (distanceToTarget === 0) {
+				const nextColumn = cell.column + movementDirection.x;
+				const nextRow = cell.row + movementDirection.y;
+				const isIdle = movementDirection.x === 0 && movementDirection.y === 0;
+				const isOutOfBounds = nextColumn < 0 || nextColumn >= columns || nextRow < 0 || nextRow >= rows;
+
+				if (isIdle || isOutOfBounds) {
+					break;
+				}
+
+				cell.column = nextColumn;
+				cell.row = nextRow;
+
+				continue;
+			}
+
+			if (remainingDistance >= distanceToTarget) {
+				position.x = target.x;
+				position.y = target.y;
+				remainingDistance -= distanceToTarget;
+			} else {
+				position.x += Math.sign(deltaX) * remainingDistance;
+				position.y += Math.sign(deltaY) * remainingDistance;
+				remainingDistance = 0;
+			}
+		}
+
+		const finalTarget = this.getCellPosition(cell);
+		velocity.x = Math.sign(finalTarget.x - position.x) * this.physics.speed;
+		velocity.y = Math.sign(finalTarget.y - position.y) * this.physics.speed;
+	}
+
+	/**
+	 * Whether the player should be shown running: sliding toward a cell, or pushing against an obstacle.
+	 */
+	public isRunning(): boolean {
+		return this.state.hasMovementInput || this.state.velocity.x !== 0 || this.state.velocity.y !== 0;
+	}
+
+	/**
+	 * Hitbox top-left position when the player is centered in the given cell.
+	 */
+	private getCellPosition(cell: GridCell): Point {
+		const { hitboxSize } = this.physics;
+
+		return {
+			x: cell.column * this.tileSize + (this.tileSize - hitboxSize.width) / 2,
+			y: cell.row * this.tileSize + (this.tileSize - hitboxSize.height) / 2,
+		};
 	}
 
 	/**

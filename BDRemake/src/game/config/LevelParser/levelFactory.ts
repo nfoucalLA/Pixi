@@ -1,5 +1,5 @@
-import type { LevelDefinition } from "../../types";
-import { CellType } from "../CellType";
+import type { LevelDefinition } from "@/game/types";
+import { CellType } from "@/game/config/CellType";
 import type { BDCFFCave, BDCFFGame } from "./BDCFF_Parser";
 import { buildCaveMap } from "./caveMap";
 

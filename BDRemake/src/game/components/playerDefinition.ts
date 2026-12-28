@@ -11,7 +11,7 @@ export const PLAYER_DEFINITION: PlayerDefinition = {
 
 	visual: {
 		spriteSize: {
-			width: 24,
+			width: 32,
 			height: 32,
 		},
 
@@ -19,8 +19,8 @@ export const PLAYER_DEFINITION: PlayerDefinition = {
 		 * The hitbox starts at (x, y) relative to the top-left corner of the sprite.
 		 */
 		hitboxOffset: {
-			x: 4,
-			y: 6,
+			x: 8,
+			y: 8,
 		},
 
 		anchorPreset: "bottom-center",
