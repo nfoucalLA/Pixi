@@ -1,7 +1,24 @@
 const STORAGE_KEY = "bdremake.volume";
 const FOG_OF_WAR_STORAGE_KEY = "bdremake.fogOfWar";
+const MUTED_STORAGE_KEY = "bdremake.muted";
 
 export const DEFAULT_VOLUME = 1;
+
+export function loadMuted(): boolean {
+	try {
+		return localStorage.getItem(MUTED_STORAGE_KEY) === "true";
+	} catch {
+		return false;
+	}
+}
+
+export function saveMuted(muted: boolean): void {
+	try {
+		localStorage.setItem(MUTED_STORAGE_KEY, String(muted));
+	} catch {
+		// Storage can be unavailable or full: the setting is then only kept for this session.
+	}
+}
 
 export function loadVolume(): number {
 	try {

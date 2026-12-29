@@ -19,6 +19,24 @@ interface GameHeaderProps {
 	onZoomOut: () => void;
 	onRestart: () => void;
 	onMenu: () => void;
+	muted: boolean;
+	onToggleMute: () => void;
+}
+
+function SoundIcon({ muted }: { muted: boolean }) {
+	return (
+		<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+			<polygon points="1,6 4,6 8,2.5 8,13.5 4,10 1,10" fill="currentColor" stroke="none" />
+			{muted ? (
+				<path d="M10.5 6 L15 10 M15 6 L10.5 10" />
+			) : (
+				<>
+					<path d="M10.5 5.5 Q12.5 8 10.5 10.5" />
+					<path d="M12.5 3.5 Q16 8 12.5 12.5" />
+				</>
+			)}
+		</svg>
+	);
 }
 
 function formatTime(totalSeconds: number): string {
@@ -58,6 +76,8 @@ export function GameHeader({
 	onZoomOut,
 	onRestart,
 	onMenu,
+	muted,
+	onToggleMute,
 }: GameHeaderProps) {
 	return (
 		<header className={styles.header}>
@@ -92,6 +112,15 @@ export function GameHeader({
 				</button>
 				<button type="button" className={styles.button} onClick={blurAfter(onMenu)}>
 					Menu
+				</button>
+				<button
+					type="button"
+					className={styles.button}
+					aria-label={muted ? "Activer le son" : "Couper le son"}
+					aria-pressed={muted}
+					onClick={blurAfter(onToggleMute)}
+				>
+					<SoundIcon muted={muted} />
 				</button>
 			</div>
 		</header>

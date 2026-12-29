@@ -20,7 +20,7 @@ import { useTitleTheme } from "./game/audio/useTitleTheme";
 import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/playerAnimations";
 import { BACKGROUND_COLOR, DEATH_FADE_SECONDS, DEATH_MESSAGE_SECONDS, POINTS_PER_DIAMOND, STARTING_LIVES } from "./game/config/gameRules";
 import { recordDeath } from "./game/persistence/deathStats";
-import { loadFogOfWar, loadVolume, saveFogOfWar, saveVolume } from "./game/persistence/settings";
+import { loadFogOfWar, loadMuted, loadVolume, saveFogOfWar, saveMuted, saveVolume } from "./game/persistence/settings";
 import { addScore } from "./game/simulation/scoring";
 import { loadTileTextures, type TileTextures } from "./game/rendering/tileTextures";
 import type { DeathCause, GameStats, PlayerProgress } from "./game/types";
@@ -42,6 +42,7 @@ export default function App() {
 	// The title screen comes first: browsers block audio until a user gesture.
 	const [screen, setScreen] = useState<Screen>("title");
 	const [volume, setVolume] = useState(loadVolume);
+	const [muted, setMuted] = useState(loadMuted);
 	const [fogOfWar, setFogOfWar] = useState(loadFogOfWar);
 	const [hasGameInProgress, setHasGameInProgress] = useState(false);
 	const [levelIndex, setLevelIndex] = useState(0);
@@ -132,8 +133,13 @@ export default function App() {
 	}, [isWaitingForRestart]);
 
 	useEffect(() => {
-		sound.volumeAll = volume;
-	}, [volume]);
+		sound.volumeAll = muted ? 0 : volume;
+	}, [volume, muted]);
+
+	const toggleMute = useCallback(() => {
+		setMuted(!muted);
+		saveMuted(!muted);
+	}, [muted]);
 
 	const changeVolume = useCallback((next: number) => {
 		setVolume(next);
@@ -254,6 +260,8 @@ export default function App() {
 					onZoomOut={zoomOut}
 					onRestart={restartLevel}
 					onMenu={pauseToMenu}
+					muted={muted}
+					onToggleMute={toggleMute}
 				/>
 
 				<div
