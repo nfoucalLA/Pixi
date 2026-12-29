@@ -10,7 +10,11 @@ const TORCH_ALPHA = 0.3;
 /** The flame sways slowly, as if pushed by drafts: peak offset of the light, in tiles. */
 const TORCH_SWAY_TILES = 1;
 /** Share of the sway followed by the vision hole, so the lit zone moves with the light. */
-const VISION_SWAY_SHARE = 0.6;
+const VISION_SWAY_SHARE = 1;
+/** Share of the flicker applied to the radius of the vision hole, which then pulses with the flame. */
+const VISION_FLICKER_SHARE = 0.6;
+/** Slow breathing of the vision radius, as a fraction of the radius. */
+const VISION_BREATH = 0.05;
 
 export interface FogOfWarOptions {
 	columns: number;
@@ -93,16 +97,25 @@ export class FogOfWar {
 		this.explore(x, y);
 
 		const { canvas, context } = this;
-		const radius = visionRadiusTiles * PIXELS_PER_TILE;
 
 		// Sums of slow sines with unrelated periods look irregular without being random.
 		const time = performance.now() / 1000;
 		const swayX = (0.18 * Math.sin(time * 1.3) + 0.1 * Math.sin(time * 2.9 + 1.3)) * TORCH_SWAY_TILES;
 		const swayY = (0.14 * Math.sin(time * 1.7 + 0.6) + 0.08 * Math.sin(time * 3.7 + 2.1)) * TORCH_SWAY_TILES;
+
+		const flickerSpeed = 1 + 0.4 * Math.sin(time * 0.6) + 0.2 * Math.sin(time * 1.1 + 1);
+		this.flickerPhase += Math.min(time - this.lastTime, 0.1) * flickerSpeed;
+		this.lastTime = time;
+		const flicker = 1 + 0.08 * Math.sin(this.flickerPhase * 9) + 0.05 * Math.sin(this.flickerPhase * 23);
+
+		// The vision hole follows the flame: it sways, pulses with the flicker and breathes slowly.
+		const radiusScale = 1 + (flicker - 1) * VISION_FLICKER_SHARE + VISION_BREATH * Math.sin(time * 0.8 + 0.5);
+		const radius = visionRadiusTiles * PIXELS_PER_TILE;
+		const visionRadius = radius * radiusScale;
 		const visionX = (x + swayX * VISION_SWAY_SHARE) * PIXELS_PER_TILE;
 		const visionY = (y + swayY * VISION_SWAY_SHARE) * PIXELS_PER_TILE;
 
-		const gradient = context.createRadialGradient(visionX, visionY, 0, visionX, visionY, radius);
+		const gradient = context.createRadialGradient(visionX, visionY, 0, visionX, visionY, visionRadius);
 		gradient.addColorStop(0, "rgba(0, 0, 0, 1)");
 		const innerStop = Math.max(0, (visionRadiusTiles - fadeTiles) / visionRadiusTiles);
 		gradient.addColorStop(innerStop, "rgba(0, 0, 0, 1)");
@@ -124,11 +137,6 @@ export class FogOfWar {
 		context.fillRect(0, 0, canvas.width, canvas.height);
 
 		// Torch glow: a flickering orange tint, swaying around the player.
-		const flickerSpeed = 1 + 0.4 * Math.sin(time * 0.6) + 0.2 * Math.sin(time * 1.1 + 1);
-		this.flickerPhase += Math.min(time - this.lastTime, 0.1) * flickerSpeed;
-		this.lastTime = time;
-
-		const flicker = 1 + 0.08 * Math.sin(this.flickerPhase * 9) + 0.05 * Math.sin(this.flickerPhase * 23);
 		const glowAlpha = TORCH_ALPHA * flicker;
 		const glowX = (x + swayX) * PIXELS_PER_TILE;
 		const glowY = (y + swayY) * PIXELS_PER_TILE;
