@@ -3,7 +3,7 @@ import { Assets, Spritesheet, type FrameObject, type Texture } from "pixi.js";
 import sheetData from "@/assets/sprites/IndianaBrones.json";
 import sheetImageUrl from "@/assets/sprites/IndianaBrones.png";
 
-export type PlayerAnimationName = "idle" | "idleFidget" | "run";
+export type PlayerAnimationName = "idle" | "idleFidget" | "run" | "dig";
 export type PlayerAnimations = Record<PlayerAnimationName, FrameObject[]>;
 
 /**
@@ -14,6 +14,7 @@ const FRAME_TAG_BY_ANIMATION: Record<PlayerAnimationName, string> = {
 	idle: "Idle",
 	idleFidget: "Idle",
 	run: "Run",
+	dig: "Dig",
 };
 
 /**
@@ -50,5 +51,6 @@ export async function loadPlayerAnimations(): Promise<PlayerAnimations> {
 		idle: idleFidget.slice(0, 1),
 		idleFidget,
 		run: buildAnimation(FRAME_TAG_BY_ANIMATION.run),
+		dig: buildAnimation(FRAME_TAG_BY_ANIMATION.dig),
 	};
 }

@@ -4,8 +4,22 @@ import type { PlayerAnimationName, PlayerAnimations } from "./playerAnimations";
 
 const IDLE_FIDGET_DELAY_MS = 3000;
 
-// Indices in the "Run" tag where a foot is planted on the ground.
-const RUN_FOOTSTEP_FRAMES: readonly number[] = [0, 4];
+/**
+ * What the player is doing, which selects its animation.
+ * `idle` shows a still frame, then the idle animation after a delay.
+ */
+export type PlayerActivity = "idle" | "run" | "dig";
+
+// Indices in each animation where a footstep sound is played (planted foot, pickaxe impact).
+const FOOTSTEP_FRAMES: Partial<Record<PlayerAnimationName, readonly number[]>> = {
+	run: [0, 4],
+	dig: [4],
+};
+
+// Playback speed multiplier per animation, 1 by default.
+const ANIMATION_SPEED: Partial<Record<PlayerAnimationName, number>> = {
+	dig: 2,
+};
 
 /**
  * Picks the player animation from the running state and advances the sprite.
@@ -13,7 +27,7 @@ const RUN_FOOTSTEP_FRAMES: readonly number[] = [0, 4];
  * Idle shows a still frame; after IDLE_FIDGET_DELAY_MS without input, the full idle animation
  * loops until the player runs again.
  *
- * Calls `onFootstep` on each planted-foot frame of the run animation, and when the run stops.
+ * Calls `onFootstep` on each footstep frame of the run and dig animations, and when the run stops.
  */
 export class PlayerAnimator {
 	private current: PlayerAnimationName = "idle";
@@ -38,10 +52,10 @@ export class PlayerAnimator {
 		this.play(sprite, "idle");
 	}
 
-	public update(sprite: AnimatedSprite, ticker: Ticker, isRunning: boolean): void {
-		if (isRunning) {
+	public update(sprite: AnimatedSprite, ticker: Ticker, activity: PlayerActivity): void {
+		if (activity !== "idle") {
 			this.idleElapsedMs = 0;
-			this.play(sprite, "run");
+			this.play(sprite, activity);
 		} else {
 			if (this.current === "run") {
 				this.onFootstep();
@@ -56,7 +70,7 @@ export class PlayerAnimator {
 
 	// Setting `textures` also fires this with frame 0, which is not a footstep frame.
 	private readonly handleFrameChange = (frame: number): void => {
-		if (this.current === "run" && RUN_FOOTSTEP_FRAMES.includes(frame)) {
+		if (FOOTSTEP_FRAMES[this.current]?.includes(frame)) {
 			this.onFootstep();
 		}
 	};
@@ -67,6 +81,7 @@ export class PlayerAnimator {
 		}
 
 		this.current = name;
+		sprite.animationSpeed = ANIMATION_SPEED[name] ?? 1;
 		// Setting textures resets to the first frame and stops the sprite.
 		sprite.textures = this.animations[name];
 		sprite.play();

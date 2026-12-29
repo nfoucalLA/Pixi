@@ -18,14 +18,14 @@ import {
 } from "@/game/config/gameRules";
 import type { GameSounds } from "@/game/audio/gameSounds";
 import { Keyboard } from "@/game/input/Keyboard";
-import { PlayerAnimator } from "@/game/rendering/PlayerAnimator";
+import { PlayerAnimator, type PlayerActivity } from "@/game/rendering/PlayerAnimator";
 import { TileLayer } from "@/game/rendering/TileLayer";
 import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
 import { applyLevelColors, type TileTextures } from "@/game/rendering/tileTextures";
 import { CAVE_TICK_SECONDS, CaveSimulation } from "@/game/simulation/CaveSimulation";
 import { BoulderPusher } from "@/game/simulation/BoulderPusher";
 import type { DeathCause, GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
-import { Player } from "./Player";
+import { Player, type GridCell } from "./Player";
 import { PLAYER_DEFINITION } from "./playerDefinition";
 
 // DEBUG: Show player hitbox for debugging purposes.
@@ -92,6 +92,9 @@ export function GameWorld({
 	const reportedStatsRef = useRef<GameStats | null>(null);
 	const playerSpriteRef = useRef<AnimatedSprite>(null);
 	const playerHitboxGraphicsRef = useRef<Graphics>(null);
+	// Set when the player enters a dirt cell, cleared when it enters any other cell.
+	const isDiggingRef = useRef(false);
+	const lastPlayerCellRef = useRef<GridCell>({ column: -1, row: -1 });
 
 	const keyboard = useMemo(() => new Keyboard(), []);
 	const boulderPusher = useMemo(() => new BoulderPusher(), []);
@@ -220,6 +223,8 @@ export function GameWorld({
 	 */
 	useLayoutEffect(() => {
 		player.reset({ column: level.playerStart.column, row: level.playerStart.row }, level.tileSize);
+		isDiggingRef.current = false;
+		lastPlayerCellRef.current = { column: level.playerStart.column, row: level.playerStart.row };
 
 		const playerHitbox = synchronizePlayerRendering();
 
@@ -456,7 +461,16 @@ export function GameWorld({
 
 			const { cell: playerCell } = player.state;
 
-			const enteredDiamond = simulation.cells[playerCell.row]?.[playerCell.column] === CellType.Diamond;
+			const enteredCellType = simulation.cells[playerCell.row]?.[playerCell.column];
+			const enteredDiamond = enteredCellType === CellType.Diamond;
+
+			const lastPlayerCell = lastPlayerCellRef.current;
+
+			if (lastPlayerCell.column !== playerCell.column || lastPlayerCell.row !== playerCell.row) {
+				lastPlayerCell.column = playerCell.column;
+				lastPlayerCell.row = playerCell.row;
+				isDiggingRef.current = enteredCellType === CellType.Dirt;
+			}
 
 			if (simulation.clearCell(playerCell.column, playerCell.row)) {
 				updateTileCell(playerCell.column, playerCell.row);
@@ -520,7 +534,11 @@ export function GameWorld({
 
 			tileLayerRef.current?.updatePush(playerHitbox.x + playerHitbox.width / 2);
 
-			playerAnimator.update(playerSprite, ticker, player.isRunning());
+			// The dig animation lasts while sliding into the dug cell; pushing against an obstacle is a run.
+			const isSliding = player.state.velocity.x !== 0 || player.state.velocity.y !== 0;
+			const playerActivity: PlayerActivity = isDiggingRef.current && isSliding ? "dig" : player.isRunning() ? "run" : "idle";
+
+			playerAnimator.update(playerSprite, ticker, playerActivity);
 
 			/*
 			 * Follow the logical hitbox rather than the visual sprite bounds.
