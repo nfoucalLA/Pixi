@@ -1,0 +1,10 @@
+.credits {
+	max-width: 640px;
+	font-size: 0.75rem;
+	line-height: 2.2;
+	text-shadow: 2px 2px 0 #000;
+}
+
+.credits p {
+	margin: 0 0 24px;
+}

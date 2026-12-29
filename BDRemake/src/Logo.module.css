@@ -1,0 +1,24 @@
+.logo {
+	margin: 0;
+	font-family: var(--font-pixel);
+	font-size: clamp(2rem, 8vw, 4.5rem);
+	font-weight: 400;
+	line-height: 1.4;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: #d6b45a;
+	text-shadow:
+		4px 4px 0 #7a2418,
+		8px 8px 0 #000;
+}
+
+.small {
+	font-size: 1.125rem;
+	text-shadow:
+		2px 2px 0 #7a2418,
+		4px 4px 0 #000;
+}
+
+.accent {
+	color: #e5231c;
+}

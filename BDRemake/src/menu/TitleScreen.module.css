@@ -1,0 +1,18 @@
+.prompt {
+	margin: 0;
+	font-size: 0.875rem;
+	line-height: 1.6;
+	animation: blink 1.2s steps(1) infinite;
+}
+
+@keyframes blink {
+	50% {
+		visibility: hidden;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.prompt {
+		animation: none;
+	}
+}

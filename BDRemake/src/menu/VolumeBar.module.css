@@ -1,0 +1,14 @@
+.volume {
+	display: inline-flex;
+	gap: 4px;
+}
+
+.block {
+	width: 12px;
+	height: 20px;
+	background: #2a332a;
+}
+
+.blockOn {
+	background: #d6b45a;
+}

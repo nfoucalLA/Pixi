@@ -1,0 +1,71 @@
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 16px 40px;
+	width: 100%;
+	margin-bottom: 20px;
+	padding: 14px 20px;
+	font-family: var(--font-pixel);
+	border: 2px solid #d6b45a;
+	background: #0b100b;
+	box-shadow: 4px 4px 0 #000;
+}
+
+.stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px 32px;
+	font-variant-numeric: tabular-nums;
+}
+
+.stat {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	text-shadow: 2px 2px 0 #000;
+}
+
+.label {
+	font-size: 0.625rem;
+	text-transform: uppercase;
+	color: #8a8f84;
+}
+
+.value {
+	font-size: 0.875rem;
+	color: #d6b45a;
+}
+
+.actions {
+	display: flex;
+	gap: 12px;
+	margin-left: auto;
+}
+
+.button {
+	padding: 8px 12px;
+	border: 2px solid #d6b45a;
+	font-family: inherit;
+	font-size: 0.625rem;
+	text-transform: uppercase;
+	color: #d6b45a;
+	background: #101510;
+	box-shadow: 3px 3px 0 #000;
+	cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+	color: #101510;
+	background: #d6b45a;
+}
+
+.button:active:not(:disabled) {
+	box-shadow: 1px 1px 0 #000;
+	transform: translate(2px, 2px);
+}
+
+.button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}

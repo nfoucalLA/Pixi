@@ -12,6 +12,9 @@ export const CAVE_FADE_IN_SECONDS = 0.2;
 
 export const BACKGROUND_COLOR = 0x101510;
 
+/** Pause between two plays of the title theme in the menus. */
+export const TITLE_THEME_REPLAY_DELAY_SECONDS = 2;
+
 /** Duration of the multicolor background flash played when the exit opens. */
 export const EXIT_FLASH_SECONDS = 0.8;
 

@@ -1,0 +1,49 @@
+.menu {
+	display: flex;
+	width: min(100%, 520px);
+	margin: 0;
+	padding: 0;
+	flex-direction: column;
+	gap: 8px;
+	list-style: none;
+}
+
+.item {
+	position: relative;
+	display: flex;
+	width: 100%;
+	align-items: center;
+	justify-content: center;
+	gap: 24px;
+	padding: 14px 24px;
+	border: 0;
+	font-family: inherit;
+	font-size: 1.125rem;
+	text-transform: uppercase;
+	color: #f4f4f4;
+	background: transparent;
+	cursor: pointer;
+	text-shadow: 3px 3px 0 #000;
+}
+
+.item::before {
+	position: absolute;
+	top: 50%;
+	left: 8px;
+	width: 0;
+	height: 0;
+	border-top: 8px solid transparent;
+	border-bottom: 8px solid transparent;
+	border-left: 14px solid #d6b45a;
+	content: "";
+	transform: translateY(-50%);
+	visibility: hidden;
+}
+
+.selected {
+	color: #d6b45a;
+}
+
+.selected::before {
+	visibility: visible;
+}

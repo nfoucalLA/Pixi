@@ -4,9 +4,9 @@
 	z-index: 1;
 	display: flex;
 	align-items: center;
-	line-height: 1.2;
+	line-height: 1.6;
+	font-family: var(--font-pixel);
 	background: rgba(0, 0, 0, 0.55);
-	backdrop-filter: blur(2px);
 	transition-property: opacity;
 	transition-timing-function: ease-out;
 	animation: overlay-in 0.25s ease-out;
@@ -18,24 +18,46 @@
 
 .banner {
 	width: 100%;
-	padding: 28px 0;
+	padding: 32px 16px;
 	text-align: center;
-	background: rgba(8, 8, 8, 0.88);
+	border-block: 4px solid #e5231c;
+	background: #0b100b;
+	box-shadow: 0 6px 0 #000;
 }
 
 .title {
 	margin: 0;
-	font-size: clamp(3rem, 10vw, 6rem);
-	font-weight: 800;
-	letter-spacing: 0.08em;
+	font-size: clamp(1.5rem, 6vw, 3.5rem);
+	font-weight: 400;
+	letter-spacing: 0.04em;
 	text-transform: uppercase;
 	color: #e5231c;
+	text-shadow:
+		4px 4px 0 #7a2418,
+		8px 8px 0 #000;
 }
 
 .cause {
-	margin: 8px 0 0;
-	font-size: 1rem;
-	opacity: 0.8;
+	margin: 24px 0 0;
+	font-size: 0.75rem;
+	color: #d6b45a;
+	text-shadow: 2px 2px 0 #000;
+}
+
+.restart {
+	animation: blink 1.2s steps(1) infinite;
+}
+
+@keyframes blink {
+	50% {
+		visibility: hidden;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.restart {
+		animation: none;
+	}
 }
 
 @keyframes overlay-in {

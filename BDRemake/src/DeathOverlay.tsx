@@ -26,7 +26,7 @@ export function DeathOverlay({ death }: { death: DeathState }) {
 				<p className={styles.cause}>
 					{CAUSE_LABELS[death.cause]} · {death.total} au total
 				</p>
-				{death.gameOver && <p className={styles.cause}>Appuyez sur Entrée pour rejouer</p>}
+				{death.gameOver && <p className={clsx(styles.cause, styles.restart)}>Appuyez sur Entrée pour rejouer</p>}
 			</div>
 		</div>
 	);

@@ -1,4 +1,5 @@
 import { Application, extend } from "@pixi/react";
+import { sound } from "@pixi/sound";
 import clsx from "clsx";
 import { AnimatedSprite, Container, Graphics } from "pixi.js";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
@@ -6,12 +7,19 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { Viewport } from "pixi-viewport";
 
 import { DeathOverlay, type DeathState } from "./DeathOverlay";
+import { GameHeader } from "./GameHeader";
+import { CreditsScreen } from "./menu/CreditsScreen";
+import { MainMenu } from "./menu/MainMenu";
+import { SettingsScreen } from "./menu/SettingsScreen";
+import { TitleScreen } from "./menu/TitleScreen";
 import { GameWorld } from "./game/components/GameWorld";
 import { caveLevels } from "./game/config/caveLevels";
 import { loadGameSounds, type GameSounds } from "./game/audio/gameSounds";
+import { useTitleTheme } from "./game/audio/useTitleTheme";
 import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/playerAnimations";
 import { BACKGROUND_COLOR, DEATH_FADE_SECONDS, DEATH_MESSAGE_SECONDS, POINTS_PER_DIAMOND, STARTING_LIVES } from "./game/config/gameRules";
 import { recordDeath } from "./game/persistence/deathStats";
+import { loadVolume, saveVolume } from "./game/persistence/settings";
 import { addScore } from "./game/simulation/scoring";
 import { loadTileTextures, type TileTextures } from "./game/rendering/tileTextures";
 import type { DeathCause, GameStats, PlayerProgress } from "./game/types";
@@ -26,15 +34,13 @@ interface GameAssets {
 	tileTextures: TileTextures;
 }
 
-function formatTime(totalSeconds: number): string {
-	const minutes = Math.floor(totalSeconds / 60);
-	const seconds = totalSeconds % 60;
-
-	return `${minutes}:${String(seconds).padStart(2, "0")}`;
-}
+type Screen = "title" | "menu" | "settings" | "credits" | "game";
 
 export default function App() {
 	const [assets, setAssets] = useState<GameAssets | null>(null);
+	// The title screen comes first: browsers block audio until a user gesture.
+	const [screen, setScreen] = useState<Screen>("title");
+	const [volume, setVolume] = useState(loadVolume);
 	const [levelIndex, setLevelIndex] = useState(0);
 	const level = caveLevels[levelIndex];
 	const [stats, setStats] = useState<GameStats>({ diamondsCollected: 0, secondsLeft: level.timeLimit });
@@ -117,38 +123,70 @@ export default function App() {
 	}, [isWaitingForRestart]);
 
 	useEffect(() => {
+		sound.volumeAll = volume;
+	}, [volume]);
+
+	const changeVolume = useCallback((next: number) => {
+		setVolume(next);
+		saveVolume(next);
+	}, []);
+
+	const startNewGame = useCallback(() => {
+		setProgress({ lives: STARTING_LIVES, score: 0 });
+		setLevelIndex(0);
+		setDeath(null);
+		setAttempt((current) => current + 1);
+		setScreen("game");
+	}, []);
+
+	const restartLevel = useCallback(() => {
+		setDeath(null);
+		setAttempt((current) => current + 1);
+	}, []);
+
+	const goToMenu = useCallback(() => {
+		setDeath(null);
+		setScreen("menu");
+	}, []);
+
+	useEffect(() => {
 		void Promise.all([loadPlayerAnimations(), loadGameSounds(), loadTileTextures()]).then(([playerAnimations, sounds, tileTextures]) =>
 			setAssets({ playerAnimations, sounds, tileTextures }),
 		);
 	}, []);
 
+	// The theme starts at the first menu (after the title screen's key press, which unlocks audio) and ends with the game.
+	useTitleTheme(assets?.sounds.titleTheme, screen === "menu" || screen === "settings" || screen === "credits");
+
+	if (screen === "title") {
+		return <TitleScreen onStart={goToMenu} />;
+	}
+
+	if (screen === "menu") {
+		return <MainMenu onNewGame={startNewGame} onSettings={() => setScreen("settings")} onCredits={() => setScreen("credits")} />;
+	}
+
+	if (screen === "settings") {
+		return <SettingsScreen volume={volume} onVolumeChange={changeVolume} onBack={goToMenu} />;
+	}
+
+	if (screen === "credits") {
+		return <CreditsScreen onBack={goToMenu} />;
+	}
+
 	return (
 		<main className={styles.application}>
-			<header className={styles.header}>
-				<div>
-					<h1 className={styles.title}>BROulder Dash</h1>
-					<p className={styles.caveName}>{level.title}</p>
-				</div>
-
-				<div className={styles.hud}>
-					<span className={styles.hudItem}>
-						Vies <strong>{progress.lives}</strong>
-					</span>
-					<span className={styles.hudItem}>
-						Temps <strong>{formatTime(stats.secondsLeft)}</strong>
-					</span>
-					<span className={styles.hudItem}>
-						Diamants{" "}
-						<strong>
-							{stats.diamondsCollected} / {level.diamondsRequired}
-						</strong>
-					</span>
-				</div>
-
-				<span className={clsx(styles.hudItem, styles.hudScore)}>
-					Points <strong>{progress.score}</strong>
-				</span>
-			</header>
+			<GameHeader
+				caveTitle={level.title}
+				lives={progress.lives}
+				secondsLeft={stats.secondsLeft}
+				diamondsCollected={stats.diamondsCollected}
+				diamondsRequired={level.diamondsRequired}
+				score={progress.score}
+				restartDisabled={death !== null}
+				onRestart={restartLevel}
+				onMenu={goToMenu}
+			/>
 
 			<div
 				className={clsx(styles.gameContainer, isFadingOut && styles.fading)}

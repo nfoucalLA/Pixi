@@ -1,4 +1,8 @@
-﻿:root {
+﻿@import "@fontsource/press-start-2p";
+
+:root {
+	--font-pixel: "Press Start 2P", monospace;
+
 	font-family: system-ui, sans-serif;
 	color: #f4f4f4;
 	background: #101510;
@@ -20,6 +24,7 @@ body,
 
 body {
 	min-height: 100vh;
+	user-select: none;
 }
 
 button,

@@ -4,43 +4,7 @@
 	flex-direction: column;
 	align-items: center;
 	padding: 24px;
-}
-
-.header {
-	display: flex;
-	align-items: baseline;
-	gap: 32px;
-	width: 100%;
-	margin-bottom: 20px;
-}
-
-.title {
-	margin: 0;
-	color: #d6b45a;
-}
-
-.caveName {
-	margin: 4px 0 0;
-	font-size: 1rem;
-	opacity: 0.8;
-}
-
-.hud {
-	display: flex;
-	gap: 24px;
-	font-size: 1.25rem;
-	font-variant-numeric: tabular-nums;
-}
-
-.hudItem strong {
-	margin-left: 6px;
-	color: #d6b45a;
-}
-
-.hudScore {
-	margin-left: auto;
-	font-size: 1.25rem;
-	font-variant-numeric: tabular-nums;
+	user-select: none;
 }
 
 .gameContainer {

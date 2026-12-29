@@ -33,6 +33,7 @@ const SHOW_PLAYER_HITBOX = false;
 
 const FOOTSTEP_VOLUME = 0.15;
 const DIAMOND_PICKUP_VOLUME = 0.5;
+const CAVE_UNCOVER_VOLUME = 0.5;
 
 function setBackgroundColor(renderer: Renderer, color: number): void {
 	renderer.background.color = color;
@@ -245,6 +246,8 @@ export function GameWorld({
 	/*
 	 * Build the tile layer from the cave state.
 	 */
+	const { caveUncover } = sounds;
+
 	useLayoutEffect(() => {
 		const tileLayerHost = tileLayerHostRef.current;
 
@@ -260,16 +263,18 @@ export function GameWorld({
 		// The cave starts empty; the game loop uncovers it, then hands over to the gameplay.
 		tileLayer.cover();
 		introElapsedRef.current = 0;
+		void caveUncover.play({ loop: true, volume: CAVE_UNCOVER_VOLUME });
 
 		if (playerSpriteRef.current) {
 			playerSpriteRef.current.visible = false;
 		}
 
 		return () => {
+			caveUncover.stop();
 			tileLayerRef.current = null;
 			tileLayer.destroy();
 		};
-	}, [level, simulation, tileTextures]);
+	}, [level, simulation, tileTextures, caveUncover]);
 
 	/**
 	 * Draws the player hitbox around the local Graphics origin.
@@ -425,6 +430,7 @@ export function GameWorld({
 				camera.alpha = Math.min(1, elapsed / CAVE_FADE_IN_SECONDS);
 
 				if (introElapsedRef.current === null) {
+					sounds.caveUncover.stop();
 					playerSprite.visible = true;
 				}
 
@@ -536,6 +542,7 @@ export function GameWorld({
 			playerAnimator,
 			publishStats,
 			simulation,
+			sounds.caveUncover,
 			sounds.diamondPickup,
 			startTileMotion,
 			synchronizePlayerRendering,

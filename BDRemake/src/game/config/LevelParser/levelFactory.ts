@@ -1,6 +1,6 @@
 import type { LevelDefinition } from "@/game/types";
 import { CellType } from "@/game/config/CellType";
-import { c64Color } from "@/game/config/c64Palette";
+import { DEFAULT_PALETTE, paletteColor, type PaletteName } from "@/game/config/palettes";
 import type { BDCFFCave, BDCFFGame } from "./BDCFF_Parser";
 import { buildCaveMap } from "./caveMap";
 
@@ -109,17 +109,23 @@ function pickForLevel(values: number[], level: number, fallback: number): number
 }
 
 /** The last three BDCFF colors are the dirt, the walls and a third color; older files prepend border/background. */
-function resolveTerrainColors(colors: string[] | undefined): Pick<LevelDefinition, "dirtColor" | "wallColor"> {
+function resolveTerrainColors(colors: string[] | undefined, palette: PaletteName): Pick<LevelDefinition, "dirtColor" | "wallColor"> {
 	const [dirt, wall] = colors?.slice(-3) ?? [];
 
 	return {
-		dirtColor: dirt === undefined ? undefined : c64Color(dirt),
-		wallColor: wall === undefined ? undefined : c64Color(wall),
+		dirtColor: dirt === undefined ? undefined : paletteColor(palette, dirt),
+		wallColor: wall === undefined ? undefined : paletteColor(palette, wall),
 	};
 }
 
 /** Converts a BDCFF cave to a LevelDefinition for the given 1-based difficulty level. */
-export function createLevelDefinition(cave: BDCFFCave, game: BDCFFGame, index: number, level = 1): LevelDefinition {
+export function createLevelDefinition(
+	cave: BDCFFCave,
+	game: BDCFFGame,
+	index: number,
+	level = 1,
+	palette: PaletteName = DEFAULT_PALETTE,
+): LevelDefinition {
 	const rows = buildCaveMap(cave, game.mapCodes, level);
 	const map = rows.map((row) => decodeRow(row, game));
 
@@ -137,10 +143,10 @@ export function createLevelDefinition(cave: BDCFFCave, game: BDCFFGame, index: n
 		playerStart: findPlayerStart(map, cave.name),
 		diamondsRequired: pickForLevel(cave.diamondsRequired, level, 0),
 		timeLimit: pickForLevel(cave.caveTimes, level, 0),
-		...resolveTerrainColors(cave.colors),
+		...resolveTerrainColors(cave.colors, palette),
 	};
 }
 
-export function createLevelDefinitions(game: BDCFFGame, level = 1): LevelDefinition[] {
-	return game.caves.map((cave, index) => createLevelDefinition(cave, game, index, level));
+export function createLevelDefinitions(game: BDCFFGame, level = 1, palette: PaletteName = DEFAULT_PALETTE): LevelDefinition[] {
+	return game.caves.map((cave, index) => createLevelDefinition(cave, game, index, level, palette));
 }

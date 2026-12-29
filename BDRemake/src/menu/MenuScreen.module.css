@@ -1,0 +1,28 @@
+.screen {
+	display: flex;
+	min-height: 100vh;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 48px;
+	padding: 24px;
+	font-family: var(--font-pixel);
+	text-align: center;
+	background-color: #101510;
+	background-image:
+		linear-gradient(45deg, #161e16 25%, transparent 25%, transparent 75%, #161e16 75%),
+		linear-gradient(45deg, #161e16 25%, transparent 25%, transparent 75%, #161e16 75%);
+	background-position:
+		0 0,
+		16px 16px;
+	background-size: 32px 32px;
+}
+
+.heading {
+	margin: 0;
+	font-size: 1.75rem;
+	font-weight: 400;
+	text-transform: uppercase;
+	color: #d6b45a;
+	text-shadow: 4px 4px 0 #000;
+}
