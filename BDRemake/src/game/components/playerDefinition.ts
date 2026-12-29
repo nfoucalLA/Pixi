@@ -6,7 +6,7 @@ export const PLAYER_DEFINITION: PlayerDefinition = {
 			width: 16,
 			height: 24,
 		},
-		speed: 180,
+		speed: 135,
 	},
 
 	visual: {
@@ -17,6 +17,7 @@ export const PLAYER_DEFINITION: PlayerDefinition = {
 
 		/*
 		 * The hitbox starts at (x, y) relative to the top-left corner of the sprite.
+		 * Hitbox height equals the tile height and ends on the sprite's bottom edge, so the feet rest on the cell floor.
 		 */
 		hitboxOffset: {
 			x: 8,

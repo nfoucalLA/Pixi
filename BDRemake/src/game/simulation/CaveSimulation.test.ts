@@ -134,4 +134,70 @@ describe("CaveSimulation", () => {
 
 		expect(moves).toEqual([[0, 0, 0, 1]]);
 	});
+
+	test("a boulder can be pushed horizontally into empty space", () => {
+		const simulation = new CaveSimulation([[_, B, _, W]]);
+
+		expect(simulation.pushBoulder(1, 0, 1)).toBe(true);
+		expect(simulation.cells[0]).toEqual([_, _, B, W]);
+		expect(simulation.pushBoulder(2, 0, 1)).toBe(false);
+	});
+
+	test("a boulder cannot be pushed into dirt, a wall or another boulder", () => {
+		const simulation = new CaveSimulation([[B, D, B, B, W]]);
+
+		expect(simulation.canPushBoulder(0, 0, 1)).toBe(false);
+		expect(simulation.canPushBoulder(2, 0, 1)).toBe(false);
+		expect(simulation.canPushBoulder(3, 0, 1)).toBe(false);
+	});
+
+	test("a pushed boulder falls again when nothing supports it", () => {
+		const simulation = new CaveSimulation([
+			[_, B, _],
+			[W, W, _],
+			[W, W, W],
+		]);
+
+		simulation.pushBoulder(1, 0, 1);
+		simulation.step(never, ignore);
+
+		expect(simulation.cells.map((row) => row[2])).toEqual([_, B, W]);
+	});
+
+	describe("crushing the player", () => {
+		const playerAt =
+			(playerColumn: number, playerRow: number) =>
+			(column: number, row: number): boolean =>
+				column === playerColumn && row === playerRow;
+
+		test("a boulder that is falling crushes the player it lands on", () => {
+			const simulation = new CaveSimulation([[B], [_], [_], [W]]);
+
+			expect(simulation.step(never, ignore, undefined, playerAt(0, 2))).toBeNull();
+			expect(simulation.step(never, ignore, undefined, playerAt(0, 2))).toBe("boulder");
+		});
+
+		test("a falling diamond reports the diamond as the cause", () => {
+			const simulation = new CaveSimulation([[G], [_], [_], [W]]);
+
+			simulation.step(never, ignore);
+
+			expect(simulation.step(never, ignore, undefined, playerAt(0, 2))).toBe("diamond");
+		});
+
+		test("a resting boulder does not crush the player under it", () => {
+			const simulation = new CaveSimulation([[B], [_], [W]]);
+
+			expect(simulation.step(playerAt(0, 1), ignore, undefined, playerAt(0, 1))).toBeNull();
+			expect(simulation.step(playerAt(0, 1), ignore, undefined, playerAt(0, 1))).toBeNull();
+		});
+
+		test("a pushed boulder is not falling", () => {
+			const simulation = new CaveSimulation([[_, B, _, W]]);
+
+			simulation.pushBoulder(1, 0, 1);
+
+			expect(simulation.step(never, ignore, undefined, playerAt(2, 1))).toBeNull();
+		});
+	});
 });

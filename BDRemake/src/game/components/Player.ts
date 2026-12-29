@@ -136,12 +136,14 @@ export class Player {
 	 * so a move is never interrupted. Leftover distance of the frame is carried over
 	 * to the next move to keep the speed constant when a key is held.
 	 * Moves toward cells for which `isBlocked` returns true are refused.
+	 * `speedMultiplier` scales the movement speed (for example while pushing a boulder).
 	 */
 	public update(
 		movementDirection: Point,
 		deltaSeconds: number,
 		worldSize: Size,
 		isBlocked: (column: number, row: number) => boolean,
+		speedMultiplier = 1,
 	): void {
 		const { position, velocity, cell } = this.state;
 
@@ -154,7 +156,8 @@ export class Player {
 			this.state.facing = movementDirection.x > 0 ? 1 : -1;
 		}
 
-		let remainingDistance = this.physics.speed * deltaSeconds;
+		const speed = this.physics.speed * speedMultiplier;
+		let remainingDistance = speed * deltaSeconds;
 
 		while (remainingDistance > 0) {
 			const target = this.getCellPosition(cell);
@@ -190,8 +193,8 @@ export class Player {
 		}
 
 		const finalTarget = this.getCellPosition(cell);
-		velocity.x = Math.sign(finalTarget.x - position.x) * this.physics.speed;
-		velocity.y = Math.sign(finalTarget.y - position.y) * this.physics.speed;
+		velocity.x = Math.sign(finalTarget.x - position.x) * speed;
+		velocity.y = Math.sign(finalTarget.y - position.y) * speed;
 	}
 
 	/**

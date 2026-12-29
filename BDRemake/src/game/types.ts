@@ -9,6 +9,9 @@ export interface LevelDefinition {
 	readonly map: CellType[][];
 	readonly diamondsRequired: number;
 	readonly timeLimit: number; // in seconds
+	/** RGB colors of the dirt and brick walls, when the cave defines them. */
+	readonly dirtColor?: number;
+	readonly wallColor?: number;
 	readonly playerStart: { readonly column: number; readonly row: number };
 }
 
@@ -16,6 +19,14 @@ export interface LevelDefinition {
 export interface GameStats {
 	readonly diamondsCollected: number;
 	readonly secondsLeft: number;
+}
+
+export type DeathCause = "boulder" | "diamond";
+
+/** Progress kept from one cave to the next. */
+export interface PlayerProgress {
+	readonly lives: number;
+	readonly score: number;
 }
 
 export interface Point {

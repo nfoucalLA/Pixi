@@ -1,9 +1,10 @@
 import type { LevelDefinition } from "@/game/types";
 import { CellType } from "@/game/config/CellType";
+import { c64Color } from "@/game/config/c64Palette";
 import type { BDCFFCave, BDCFFGame } from "./BDCFF_Parser";
 import { buildCaveMap } from "./caveMap";
 
-const TILE_SIZE = 32;
+const TILE_SIZE = 24;
 
 /** Element names are matched ignoring case and underscores, like in caveMap. */
 function toCellType(element: string): CellType {
@@ -74,7 +75,7 @@ function decodeRow(row: string, game: BDCFFGame): CellType[] {
 	return cells;
 }
 
-/** Object-coded caves leave the outer ring to the engine, which draws it as steel wall. */
+/** Object-coded caves leave the outer ring to the engine, which draws it as steel wall (an OUTBOX placed on the ring is kept). */
 function addSteelBorder(map: CellType[][]): void {
 	const lastRow = map.length - 1;
 
@@ -82,7 +83,9 @@ function addSteelBorder(map: CellType[][]): void {
 		const lastColumn = map[y].length - 1;
 
 		for (let x = 0; x <= lastColumn; x++) {
-			if (y === 0 || y === lastRow || x === 0 || x === lastColumn) {
+			const isBorder = y === 0 || y === lastRow || x === 0 || x === lastColumn;
+
+			if (isBorder && map[y][x] !== CellType.Exit) {
 				map[y][x] = CellType.Wall;
 			}
 		}
@@ -105,6 +108,16 @@ function pickForLevel(values: number[], level: number, fallback: number): number
 	return values[level - 1] ?? values[values.length - 1] ?? fallback;
 }
 
+/** The last three BDCFF colors are the dirt, the walls and a third color; older files prepend border/background. */
+function resolveTerrainColors(colors: string[] | undefined): Pick<LevelDefinition, "dirtColor" | "wallColor"> {
+	const [dirt, wall] = colors?.slice(-3) ?? [];
+
+	return {
+		dirtColor: dirt === undefined ? undefined : c64Color(dirt),
+		wallColor: wall === undefined ? undefined : c64Color(wall),
+	};
+}
+
 /** Converts a BDCFF cave to a LevelDefinition for the given 1-based difficulty level. */
 export function createLevelDefinition(cave: BDCFFCave, game: BDCFFGame, index: number, level = 1): LevelDefinition {
 	const rows = buildCaveMap(cave, game.mapCodes, level);
@@ -124,6 +137,7 @@ export function createLevelDefinition(cave: BDCFFCave, game: BDCFFGame, index: n
 		playerStart: findPlayerStart(map, cave.name),
 		diamondsRequired: pickForLevel(cave.diamondsRequired, level, 0),
 		timeLimit: pickForLevel(cave.caveTimes, level, 0),
+		...resolveTerrainColors(cave.colors),
 	};
 }
 

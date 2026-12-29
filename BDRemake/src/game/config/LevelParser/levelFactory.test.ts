@@ -43,6 +43,17 @@ describe("createLevelDefinitions (BoulderDash01.bd)", () => {
 		expect(first.map.every((row) => row[0] === CellType.Wall && row[row.length - 1] === CellType.Wall)).toBe(true);
 	});
 
+	test("has exactly one exit per level, even when placed on the border", () => {
+		for (const level of levels) {
+			expect(
+				level.map.flat().filter((cell) => cell === CellType.Exit),
+				level.title,
+			).toHaveLength(1);
+		}
+
+		expect(levels[2].map[18][39]).toBe(CellType.Exit);
+	});
+
 	test("has exactly one spawn per level", () => {
 		for (const level of levels) {
 			expect(

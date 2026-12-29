@@ -1,30 +1,56 @@
 import { useApplication, useTick } from "@pixi/react";
-import type { AnimatedSprite, Container, Graphics, Ticker } from "pixi.js";
+import type { AnimatedSprite, Container, Graphics, Renderer, Ticker } from "pixi.js";
 import type { Viewport } from "pixi-viewport";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { PIXEL_SCALE } from "@/game/config/camera";
 import { CellType, isSolidCell } from "@/game/config/CellType";
-import { DEFAULT_TIME_LIMIT_SECONDS, INTRO_REVEAL_EASING_POWER, INTRO_REVEAL_SECONDS } from "@/game/config/gameRules";
+import {
+	BACKGROUND_COLOR,
+	BOULDER_PUSH_SPEED_MULTIPLIER,
+	CAVE_FADE_IN_SECONDS,
+	DEFAULT_TIME_LIMIT_SECONDS,
+	EXIT_FLASH_COLORS,
+	EXIT_FLASH_SECONDS,
+	EXIT_FLASH_STEP_SECONDS,
+	INTRO_REVEAL_EASING_POWER,
+	INTRO_REVEAL_SECONDS,
+} from "@/game/config/gameRules";
+import type { GameSounds } from "@/game/audio/gameSounds";
 import { Keyboard } from "@/game/input/Keyboard";
 import { PlayerAnimator } from "@/game/rendering/PlayerAnimator";
 import { TileLayer } from "@/game/rendering/TileLayer";
 import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
-import type { TileTextures } from "@/game/rendering/tileTextures";
+import { applyLevelColors, type TileTextures } from "@/game/rendering/tileTextures";
 import { CAVE_TICK_SECONDS, CaveSimulation } from "@/game/simulation/CaveSimulation";
-import type { GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
+import { BoulderPusher } from "@/game/simulation/BoulderPusher";
+import type { DeathCause, GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
 import { Player } from "./Player";
 import { PLAYER_DEFINITION } from "./playerDefinition";
 
 // DEBUG: Show player hitbox for debugging purposes.
 const SHOW_PLAYER_HITBOX = false;
 
+const FOOTSTEP_VOLUME = 0.15;
+const DIAMOND_PICKUP_VOLUME = 0.5;
+
+function setBackgroundColor(renderer: Renderer, color: number): void {
+	renderer.background.color = color;
+}
+
 export interface GameWorldProps {
 	level: LevelDefinition;
 	playerAnimations: PlayerAnimations;
+	sounds: GameSounds;
 	tileTextures: TileTextures;
 	/** Called only when a displayed value (diamonds, whole seconds left) changes. */
 	onStatsChange: (stats: GameStats) => void;
+	/** Called once, when the player enters the opened exit. */
+	onLevelComplete: () => void;
+	/** Called each time the player collects a diamond. */
+	onDiamondCollected: () => void;
+	/** Called once, when the player is crushed. The game loop is stopped. */
+	onPlayerDied: (cause: DeathCause) => void;
 }
 
 /**
@@ -36,7 +62,16 @@ export interface GameWorldProps {
  * Pixi objects are updated from the logical state and are used only
  * for rendering.
  */
-export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange }: GameWorldProps) {
+export function GameWorld({
+	level,
+	playerAnimations,
+	sounds,
+	tileTextures,
+	onStatsChange,
+	onLevelComplete,
+	onDiamondCollected,
+	onPlayerDied,
+}: GameWorldProps) {
 	const { app } = useApplication();
 
 	// Screen size in CSS pixels, following the canvas (resized by the Application's `resizeTo`).
@@ -47,17 +82,25 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 	const tileLayerRef = useRef<TileLayer | null>(null);
 	const caveTickAccumulatorRef = useRef(0);
 	const introElapsedRef = useRef<number | null>(null);
+	const exitOpenRef = useRef(false);
+	const flashElapsedRef = useRef<number | null>(null);
+	const levelCompleteRef = useRef(false);
+	const playerDeadRef = useRef(false);
 	const diamondsCollectedRef = useRef(0);
-	const timeRemainingRef = useRef(DEFAULT_TIME_LIMIT_SECONDS);
+	const timeRemainingRef = useRef(level.timeLimit);
 	const reportedStatsRef = useRef<GameStats | null>(null);
 	const playerSpriteRef = useRef<AnimatedSprite>(null);
 	const playerHitboxGraphicsRef = useRef<Graphics>(null);
 
 	const keyboard = useMemo(() => new Keyboard(), []);
+	const boulderPusher = useMemo(() => new BoulderPusher(), []);
 
 	// Mutable copy of the level map: the cave state changes while playing.
 	const simulation = useMemo(() => new CaveSimulation(level.map), [level.map]);
-	const playerAnimator = useMemo(() => new PlayerAnimator(playerAnimations), [playerAnimations]);
+	const playerAnimator = useMemo(
+		() => new PlayerAnimator(playerAnimations, () => void sounds.footstep.play({ volume: FOOTSTEP_VOLUME })),
+		[playerAnimations, sounds.footstep],
+	);
 
 	/*
 	 * Player.state.position represents the top-left corner of the logical hitbox in world coordinates.
@@ -153,6 +196,12 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 		};
 	}, [app]);
 
+	useEffect(() => {
+		return () => {
+			app.renderer.background.color = BACKGROUND_COLOR;
+		};
+	}, [app]);
+
 	/*
 	 * Attach keyboard inputs.
 	 */
@@ -203,7 +252,7 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			return;
 		}
 
-		const tileLayer = new TileLayer(simulation.cells, level.tileSize, tileTextures);
+		const tileLayer = new TileLayer(simulation.cells, level.tileSize, applyLevelColors(tileTextures, level));
 		tileLayerHost.addChild(tileLayer.container);
 		tileLayerRef.current = tileLayer;
 		caveTickAccumulatorRef.current = 0;
@@ -220,7 +269,7 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			tileLayerRef.current = null;
 			tileLayer.destroy();
 		};
-	}, [level.tileSize, simulation, tileTextures]);
+	}, [level, simulation, tileTextures]);
 
 	/**
 	 * Draws the player hitbox around the local Graphics origin.
@@ -241,8 +290,6 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 		},
 		[player],
 	);
-
-	const isBlocked = useCallback((column: number, row: number): boolean => isSolidCell(simulation.cells[row][column]), [simulation]);
 
 	/**
 	 * Whether the player's hitbox, or the cell it is moving toward, covers the given cell.
@@ -267,6 +314,12 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			);
 		},
 		[level, player],
+	);
+
+	/** Whether the cell is the one the player stands on or is entering. */
+	const isPlayerCell = useCallback(
+		(column: number, row: number): boolean => player.state.cell.column === column && player.state.cell.row === row,
+		[player],
 	);
 
 	const publishStats = useCallback((): void => {
@@ -299,6 +352,36 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 		[simulation],
 	);
 
+	/** Whether the player cannot enter the cell. Entering a boulder cell horizontally pushes the boulder. */
+	const isBlocked = useCallback(
+		(column: number, row: number): boolean => {
+			const cell = simulation.cells[row][column];
+
+			if (cell === CellType.Boulder) {
+				const { cell: playerCell } = player.state;
+				const direction = column - playerCell.column;
+
+				if (row !== playerCell.row || !simulation.canPushBoulder(column, row, direction)) {
+					return true;
+				}
+
+				if (!boulderPusher.attempt(direction)) {
+					return true;
+				}
+
+				simulation.pushBoulder(column, row, direction);
+				updateTileCell(column, row);
+				updateTileCell(column + direction, row);
+				tileLayerRef.current?.startPush(column, row, direction);
+
+				return false;
+			}
+
+			return isSolidCell(cell) || (cell === CellType.Exit && !exitOpenRef.current);
+		},
+		[boulderPusher, player, simulation, updateTileCell],
+	);
+
 	const startTileMotion = useCallback((fromColumn: number, fromRow: number, toColumn: number, toRow: number): void => {
 		tileLayerRef.current?.startMotion(fromColumn, fromRow, toColumn, toRow);
 	}, []);
@@ -319,7 +402,7 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			const camera = cameraRef.current;
 			const playerSprite = playerSpriteRef.current;
 
-			if (!camera || !playerSprite) {
+			if (!camera || !playerSprite || levelCompleteRef.current || playerDeadRef.current) {
 				return;
 			}
 
@@ -339,6 +422,7 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 				const targetCount = Math.ceil(tileLayer.cellCount * easedProgress);
 
 				introElapsedRef.current = tileLayer.revealCells(targetCount) ? null : elapsed;
+				camera.alpha = Math.min(1, elapsed / CAVE_FADE_IN_SECONDS);
 
 				if (introElapsedRef.current === null) {
 					playerSprite.visible = true;
@@ -352,7 +436,17 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 
 			const movementDirection = keyboard.getMovementDirection();
 
-			player.update(movementDirection, deltaSeconds, worldSize, isBlocked);
+			boulderPusher.beginFrame(deltaSeconds);
+
+			// While pushing, the player keeps moving at reduced speed as long as a boulder is ahead of its target cell.
+			const { cell: targetCell } = player.state;
+			const isPushingBoulder =
+				boulderPusher.isPushing &&
+				movementDirection.x !== 0 &&
+				simulation.cells[targetCell.row]?.[targetCell.column + movementDirection.x] === CellType.Boulder;
+
+			player.update(movementDirection, deltaSeconds, worldSize, isBlocked, isPushingBoulder ? BOULDER_PUSH_SPEED_MULTIPLIER : 1);
+			boulderPusher.endFrame(movementDirection.x, player.state.velocity.x !== 0 || player.state.velocity.y !== 0);
 
 			const { cell: playerCell } = player.state;
 
@@ -363,18 +457,51 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 
 				if (enteredDiamond) {
 					diamondsCollectedRef.current += 1;
+					onDiamondCollected();
+					void sounds.diamondPickup.play({ volume: DIAMOND_PICKUP_VOLUME });
 				}
 			}
 
 			timeRemainingRef.current = Math.max(0, timeRemainingRef.current - deltaSeconds);
 			publishStats();
 
+			if (!exitOpenRef.current && diamondsCollectedRef.current >= level.diamondsRequired) {
+				exitOpenRef.current = true;
+				flashElapsedRef.current = 0;
+				tileLayerRef.current?.openExit();
+			}
+
+			if (flashElapsedRef.current !== null) {
+				const elapsed = flashElapsedRef.current + deltaSeconds;
+				const isFlashing = elapsed < EXIT_FLASH_SECONDS;
+				const colorIndex = Math.floor(elapsed / EXIT_FLASH_STEP_SECONDS) % EXIT_FLASH_COLORS.length;
+
+				setBackgroundColor(app.renderer, isFlashing ? EXIT_FLASH_COLORS[colorIndex] : BACKGROUND_COLOR);
+				flashElapsedRef.current = isFlashing ? elapsed : null;
+			}
+
+			tileLayerRef.current?.updateExitBlink(deltaSeconds);
+
+			if (exitOpenRef.current && simulation.cells[playerCell.row]?.[playerCell.column] === CellType.Exit) {
+				levelCompleteRef.current = true;
+				onLevelComplete();
+
+				return;
+			}
+
 			caveTickAccumulatorRef.current += deltaSeconds;
 
 			while (caveTickAccumulatorRef.current >= CAVE_TICK_SECONDS) {
 				caveTickAccumulatorRef.current -= CAVE_TICK_SECONDS;
 				tileLayerRef.current?.finishMotions();
-				simulation.step(isOccupiedByPlayer, updateTileCell, startTileMotion);
+				const crushCause = simulation.step(isOccupiedByPlayer, updateTileCell, startTileMotion, isPlayerCell);
+
+				if (crushCause) {
+					playerDeadRef.current = true;
+					onPlayerDied(crushCause);
+
+					return;
+				}
 			}
 
 			// The cave state is one tick ahead of the display: slide the moved objects toward it.
@@ -385,6 +512,8 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			 */
 			const playerHitbox = synchronizePlayerRendering();
 
+			tileLayerRef.current?.updatePush(playerHitbox.x + playerHitbox.width / 2);
+
 			playerAnimator.update(playerSprite, ticker, player.isRunning());
 
 			/*
@@ -393,13 +522,21 @@ export function GameWorld({ level, playerAnimations, tileTextures, onStatsChange
 			updateCamera(camera, playerHitbox, ticker.deltaMS);
 		},
 		[
+			app,
+			boulderPusher,
 			isBlocked,
 			isOccupiedByPlayer,
+			isPlayerCell,
 			keyboard,
+			level.diamondsRequired,
+			onLevelComplete,
+			onDiamondCollected,
+			onPlayerDied,
 			player,
 			playerAnimator,
 			publishStats,
 			simulation,
+			sounds.diamondPickup,
 			startTileMotion,
 			synchronizePlayerRendering,
 			updateCamera,

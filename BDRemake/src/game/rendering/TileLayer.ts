@@ -15,6 +15,8 @@ const TINTS: Partial<Record<CellType, number>> = {
 	[CellType.MagicWall]: 0x9a9aff,
 };
 
+const EXIT_BLINK_PERIOD_SECONDS = 1.2;
+
 /** A sprite sliding from one cell position to another during a cave tick. */
 interface TileMotion {
 	sprite: Sprite;
@@ -22,6 +24,15 @@ interface TileMotion {
 	fromY: number;
 	toX: number;
 	toY: number;
+}
+
+/** A boulder sliding horizontally, kept one tile ahead of the player that pushes it. */
+interface PushMotion {
+	sprite: Sprite;
+	column: number;
+	row: number;
+	fromX: number;
+	toX: number;
 }
 
 /**
@@ -33,11 +44,17 @@ export class TileLayer {
 
 	private readonly sprites: Sprite[][] = [];
 	private readonly motions: TileMotion[] = [];
+	private pushMotion: PushMotion | null = null;
+	// Where an interrupted push left its sprite, so a fall can start from there.
+	private interruptedPush: { column: number; row: number; x: number } | null = null;
 	private readonly cells: readonly (readonly CellType[])[];
 	private readonly tileSize: number;
 	private readonly textures: TileTextures;
 	private revealOrder: number[] = [];
 	private revealedCount = 0;
+	private exitOpen = false;
+	private exitSprites: Sprite[] = [];
+	private exitBlinkTime = 0;
 
 	constructor(cells: readonly (readonly CellType[])[], tileSize: number, textures: TileTextures) {
 		this.cells = cells;
@@ -70,7 +87,19 @@ export class TileLayer {
 		const texture = this.textures[cell];
 		const placeholderTint = PLACEHOLDER_TINTS[cell];
 
+		if (this.pushMotion?.sprite === sprite) {
+			this.interruptedPush = { column, row, x: sprite.x };
+			this.pushMotion = null;
+		}
+
 		sprite.position.set(column * this.tileSize, row * this.tileSize);
+
+		// The exit stays invisible until it is opened.
+		if (cell === CellType.Exit && !this.exitOpen) {
+			sprite.visible = false;
+
+			return;
+		}
 
 		if (!texture && placeholderTint === undefined) {
 			sprite.visible = false;
@@ -127,14 +156,46 @@ export class TileLayer {
 		return this.revealedCount >= this.revealOrder.length;
 	}
 
+	/** Shows the exit cells and makes them blink through `updateExitBlink`. */
+	public openExit(): void {
+		this.exitOpen = true;
+		this.exitSprites = [];
+
+		for (let row = 0; row < this.cells.length; row += 1) {
+			for (let column = 0; column < this.cells[row].length; column += 1) {
+				if (this.cells[row][column] === CellType.Exit) {
+					this.setCell(column, row, CellType.Exit);
+					this.exitSprites.push(this.sprites[row][column]);
+				}
+			}
+		}
+	}
+
+	public updateExitBlink(deltaSeconds: number): void {
+		if (this.exitSprites.length === 0) {
+			return;
+		}
+
+		this.exitBlinkTime += deltaSeconds;
+
+		const alpha = 0.7 + 0.3 * Math.cos((2 * Math.PI * this.exitBlinkTime) / EXIT_BLINK_PERIOD_SECONDS);
+
+		for (const sprite of this.exitSprites) {
+			sprite.alpha = alpha;
+		}
+	}
+
 	/**
 	 * Makes the sprite of the destination cell start from the source cell position.
 	 * Call after `setCell` for both cells, then drive it with `updateMotions`.
 	 */
 	public startMotion(fromColumn: number, fromRow: number, toColumn: number, toRow: number): void {
+		const interrupted = this.interruptedPush;
+		const startsFromInterruptedPush = interrupted?.column === fromColumn && interrupted.row === fromRow;
+
 		const motion: TileMotion = {
 			sprite: this.sprites[toRow][toColumn],
-			fromX: fromColumn * this.tileSize,
+			fromX: startsFromInterruptedPush ? interrupted.x : fromColumn * this.tileSize,
 			fromY: fromRow * this.tileSize,
 			toX: toColumn * this.tileSize,
 			toY: toRow * this.tileSize,
@@ -159,6 +220,44 @@ export class TileLayer {
 		}
 
 		this.motions.length = 0;
+		this.interruptedPush = null;
+	}
+
+	/**
+	 * Makes the boulder just moved from `column` to `column + direction` start from its previous cell.
+	 * Call after `setCell` for both cells, then drive it with `updatePush`.
+	 */
+	public startPush(column: number, row: number, direction: number): void {
+		const sprite = this.sprites[row][column + direction];
+
+		this.pushMotion = {
+			sprite,
+			column: column + direction,
+			row,
+			fromX: column * this.tileSize,
+			toX: (column + direction) * this.tileSize,
+		};
+
+		sprite.x = this.pushMotion.fromX;
+	}
+
+	/** Keeps the pushed boulder one tile ahead of the player, whose hitbox center is at `playerCenterX`. */
+	public updatePush(playerCenterX: number): void {
+		const push = this.pushMotion;
+
+		if (!push) {
+			return;
+		}
+
+		const direction = Math.sign(push.toX - push.fromX);
+		const x = playerCenterX + direction * this.tileSize - this.tileSize / 2;
+		const clampedX = Math.min(Math.max(x, Math.min(push.fromX, push.toX)), Math.max(push.fromX, push.toX));
+
+		push.sprite.x = Math.round(clampedX);
+
+		if (clampedX === push.toX) {
+			this.pushMotion = null;
+		}
 	}
 
 	public destroy(): void {
