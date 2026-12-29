@@ -17,7 +17,7 @@ export function CreditsScreen({ onBack }: { onBack: () => void }) {
 					(First Star Software, 1984)
 				</p>
 				<p>Caves au format BDCFF</p>
-				<p>Réalisé avec React et PixiJS</p>
+				<p>Réalisé avec React et PixiJS par Nicolas FOUCAL</p>
 			</div>
 			<MenuList items={items} onBack={onBack} />
 		</MenuScreen>

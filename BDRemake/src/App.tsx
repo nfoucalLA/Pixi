@@ -2,7 +2,7 @@ import { Application, extend } from "@pixi/react";
 import { sound } from "@pixi/sound";
 import clsx from "clsx";
 import { AnimatedSprite, Container, Graphics } from "pixi.js";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Viewport } from "pixi-viewport";
 
@@ -43,6 +43,7 @@ export default function App() {
 	const [screen, setScreen] = useState<Screen>("title");
 	const [volume, setVolume] = useState(loadVolume);
 	const [fogOfWar, setFogOfWar] = useState(loadFogOfWar);
+	const [hasGameInProgress, setHasGameInProgress] = useState(false);
 	const [levelIndex, setLevelIndex] = useState(0);
 	const level = caveLevels[levelIndex];
 	const [stats, setStats] = useState<GameStats>({ diamondsCollected: 0, secondsLeft: level.timeLimit });
@@ -53,6 +54,8 @@ export default function App() {
 	const [zoomOutSteps, setZoomOutSteps] = useState(0);
 	const gameContainerRef = useRef<HTMLDivElement>(null);
 
+	// The game stays mounted behind the menus once started: it is only paused.
+	const isPaused = screen !== "game";
 	const zoomIn = useCallback(() => setZoomOutSteps((steps) => Math.max(0, steps - 1)), []);
 	const zoomOut = useCallback(() => setZoomOutSteps((steps) => Math.min(MAX_ZOOM_OUT_STEPS, steps + 1)), []);
 
@@ -74,7 +77,7 @@ export default function App() {
 
 	// After a death, the banner stays a moment, then fades out; the cave restarts once it is gone.
 	useEffect(() => {
-		if (!death || death.gameOver || death.fading) {
+		if (isPaused || !death || death.gameOver || death.fading) {
 			return;
 		}
 
@@ -83,13 +86,13 @@ export default function App() {
 		}, DEATH_MESSAGE_SECONDS * 1000);
 
 		return () => window.clearTimeout(timer);
-	}, [death]);
+	}, [death, isPaused]);
 
 	const isFadingOut = death?.fading ?? false;
 	const isGameOver = death?.gameOver ?? false;
 
 	useEffect(() => {
-		if (!isFadingOut) {
+		if (isPaused || !isFadingOut) {
 			return;
 		}
 
@@ -104,10 +107,10 @@ export default function App() {
 		}, DEATH_FADE_SECONDS * 1000);
 
 		return () => window.clearTimeout(timer);
-	}, [isFadingOut, isGameOver]);
+	}, [isFadingOut, isGameOver, isPaused]);
 
 	// Game over: Enter or Space starts a new game.
-	const isWaitingForRestart = isGameOver && !isFadingOut;
+	const isWaitingForRestart = isGameOver && !isFadingOut && !isPaused;
 
 	useEffect(() => {
 		if (!isWaitingForRestart) {
@@ -147,18 +150,46 @@ export default function App() {
 		setLevelIndex(0);
 		setDeath(null);
 		setAttempt((current) => current + 1);
+		setHasGameInProgress(true);
 		setScreen("game");
 	}, []);
+
+	const continueGame = useCallback(() => setScreen("game"), []);
 
 	const restartLevel = useCallback(() => {
 		setDeath(null);
 		setAttempt((current) => current + 1);
 	}, []);
 
-	const goToMenu = useCallback(() => {
-		setDeath(null);
+	// Title, settings and credits go back to the main menu.
+	const returnToMenu = useCallback(() => setScreen("menu"), []);
+
+	// From the game, the menu is shown over it, except when the game is over: it then cannot be continued.
+	const pauseToMenu = useCallback(() => {
+		if (isGameOver) {
+			setHasGameInProgress(false);
+			setDeath(null);
+		}
+
 		setScreen("menu");
-	}, []);
+	}, [isGameOver]);
+
+	useEffect(() => {
+		if (screen !== "game") {
+			return;
+		}
+
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.code === "Escape" && !event.repeat) {
+				event.preventDefault();
+				pauseToMenu();
+			}
+		};
+
+		window.addEventListener("keydown", onKeyDown);
+
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [screen, pauseToMenu]);
 
 	useEffect(() => {
 		void Promise.all([loadPlayerAnimations(), loadGameSounds(), loadTileTextures()]).then(([playerAnimations, sounds, tileTextures]) =>
@@ -170,75 +201,94 @@ export default function App() {
 	useTitleTheme(assets?.sounds.titleTheme, screen === "menu" || screen === "settings" || screen === "credits");
 
 	if (screen === "title") {
-		return <TitleScreen onStart={goToMenu} />;
+		return <TitleScreen onStart={returnToMenu} />;
 	}
 
+	let menuScreen: ReactNode = null;
+
 	if (screen === "menu") {
-		return <MainMenu onNewGame={startNewGame} onSettings={() => setScreen("settings")} onCredits={() => setScreen("credits")} />;
+		menuScreen = (
+			<MainMenu
+				onContinue={hasGameInProgress ? continueGame : undefined}
+				onNewGame={startNewGame}
+				onSettings={() => setScreen("settings")}
+				onCredits={() => setScreen("credits")}
+			/>
+		);
 	}
 
 	if (screen === "settings") {
-		return (
+		menuScreen = (
 			<SettingsScreen
 				volume={volume}
 				onVolumeChange={changeVolume}
 				fogOfWar={fogOfWar}
 				onFogOfWarChange={changeFogOfWar}
-				onBack={goToMenu}
+				onBack={returnToMenu}
 			/>
 		);
 	}
 
 	if (screen === "credits") {
-		return <CreditsScreen onBack={goToMenu} />;
+		menuScreen = <CreditsScreen onBack={returnToMenu} />;
+	}
+
+	// No game yet: the menu is a screen of its own.
+	if (menuScreen && !hasGameInProgress) {
+		return menuScreen;
 	}
 
 	return (
-		<main className={styles.application}>
-			<GameHeader
-				caveTitle={level.title}
-				lives={progress.lives}
-				secondsLeft={stats.secondsLeft}
-				diamondsCollected={stats.diamondsCollected}
-				diamondsRequired={level.diamondsRequired}
-				score={progress.score}
-				zoomOutSteps={zoomOutSteps}
-				restartDisabled={death !== null}
-				onZoomIn={zoomIn}
-				onZoomOut={zoomOut}
-				onRestart={restartLevel}
-				onMenu={goToMenu}
-			/>
+		<>
+			<main className={styles.application}>
+				<GameHeader
+					caveTitle={level.title}
+					lives={progress.lives}
+					secondsLeft={stats.secondsLeft}
+					diamondsCollected={stats.diamondsCollected}
+					diamondsRequired={level.diamondsRequired}
+					score={progress.score}
+					zoomOutSteps={zoomOutSteps}
+					restartDisabled={death !== null}
+					onZoomIn={zoomIn}
+					onZoomOut={zoomOut}
+					onRestart={restartLevel}
+					onMenu={pauseToMenu}
+				/>
 
-			<div
-				className={clsx(styles.gameContainer, isFadingOut && styles.fading)}
-				style={{ "--fade-duration": `${DEATH_FADE_SECONDS}s` } as CSSProperties}
-				ref={gameContainerRef}
-			>
-				<Application
-					resizeTo={gameContainerRef}
-					backgroundColor={BACKGROUND_COLOR}
-					antialias={false}
-					resolution={window.devicePixelRatio}
-					autoDensity
+				<div
+					className={clsx(styles.gameContainer, isFadingOut && styles.fading)}
+					style={{ "--fade-duration": `${DEATH_FADE_SECONDS}s` } as CSSProperties}
+					ref={gameContainerRef}
 				>
-					{assets && (
-						<GameWorld
-							key={`${level.id}:${attempt}`}
-							level={level}
-							onStatsChange={setStats}
-							onLevelComplete={goToNextLevel}
-							onDiamondCollected={onDiamondCollected}
-							onPlayerDied={onPlayerDied}
-							zoom={zoomForStep(zoomOutSteps)}
-							fogOfWar={fogOfWar}
-							{...assets}
-						/>
-					)}
-				</Application>
+					<Application
+						resizeTo={gameContainerRef}
+						backgroundColor={BACKGROUND_COLOR}
+						antialias={false}
+						resolution={window.devicePixelRatio}
+						autoDensity
+					>
+						{assets && (
+							<GameWorld
+								key={`${level.id}:${attempt}`}
+								level={level}
+								paused={isPaused}
+								onStatsChange={setStats}
+								onLevelComplete={goToNextLevel}
+								onDiamondCollected={onDiamondCollected}
+								onPlayerDied={onPlayerDied}
+								zoom={zoomForStep(zoomOutSteps)}
+								fogOfWar={fogOfWar}
+								{...assets}
+							/>
+						)}
+					</Application>
 
-				{death && <DeathOverlay death={death} />}
-			</div>
-		</main>
+					{death && <DeathOverlay death={death} />}
+				</div>
+			</main>
+
+			{menuScreen && <div className={styles.menuOverlay}>{menuScreen}</div>}
+		</>
 	);
 }

@@ -59,6 +59,8 @@ export interface GameWorldProps {
 	zoom: number;
 	/** Hides the cave beyond the player's vision, and reveals it as the player explores. */
 	fogOfWar: boolean;
+	/** Stops the game loop (and the intro sound) while a menu is shown over the game. */
+	paused: boolean;
 }
 
 /**
@@ -81,6 +83,7 @@ export function GameWorld({
 	onPlayerDied,
 	zoom,
 	fogOfWar,
+	paused,
 }: GameWorldProps) {
 	const { app } = useApplication();
 
@@ -112,6 +115,12 @@ export function GameWorld({
 
 	// Mutable copy of the level map: the cave state changes while playing.
 	const simulation = useMemo(() => new CaveSimulation(level.map), [level.map]);
+
+	// Kept here so that toggling the fog of war off and on does not forget what was explored.
+	const exploredCells = useMemo(
+		() => new Float32Array(level.widthInTiles * level.heightInTiles),
+		[level.widthInTiles, level.heightInTiles],
+	);
 	const playerAnimator = useMemo(
 		() => new PlayerAnimator(playerAnimations, () => void sounds.footstep.play({ volume: FOOTSTEP_VOLUME })),
 		[playerAnimations, sounds.footstep],
@@ -290,6 +299,19 @@ export function GameWorld({
 		};
 	}, [level, simulation, tileTextures, caveUncover]);
 
+	// The uncover sound loops during the intro: it is paused with the game.
+	useEffect(() => {
+		if (!paused || introElapsedRef.current === null) {
+			return;
+		}
+
+		caveUncover.pause();
+
+		return () => {
+			caveUncover.resume();
+		};
+	}, [paused, caveUncover]);
+
 	// The fog is drawn above the tiles and the player: it is the last child of the camera.
 	useLayoutEffect(() => {
 		const fogHost = fogHostRef.current;
@@ -304,6 +326,7 @@ export function GameWorld({
 			tileSize: level.tileSize,
 			visionRadiusTiles: FOG_VISION_RADIUS_TILES,
 			fadeTiles: FOG_FADE_TILES,
+			explored: exploredCells,
 		});
 		fogHost.addChild(fog.sprite);
 		fogRef.current = fog;
@@ -315,7 +338,7 @@ export function GameWorld({
 			fogRef.current = null;
 			fog.destroy();
 		};
-	}, [fogOfWar, level, player]);
+	}, [fogOfWar, level, player, exploredCells]);
 
 	/**
 	 * Draws the player hitbox around the local Graphics origin.
@@ -448,7 +471,7 @@ export function GameWorld({
 			const camera = cameraRef.current;
 			const playerSprite = playerSpriteRef.current;
 
-			if (!camera || !playerSprite || levelCompleteRef.current || playerDeadRef.current) {
+			if (!camera || !playerSprite || paused || levelCompleteRef.current || playerDeadRef.current) {
 				return;
 			}
 
@@ -600,6 +623,7 @@ export function GameWorld({
 			onLevelComplete,
 			onDiamondCollected,
 			onPlayerDied,
+			paused,
 			player,
 			playerAnimator,
 			publishStats,

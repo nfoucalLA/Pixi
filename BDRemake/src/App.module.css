@@ -7,6 +7,21 @@
 	user-select: none;
 }
 
+/* The menu shown over a game in progress: darkened and blurred game behind. */
+.menuOverlay {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	overflow: auto;
+	background: rgba(8, 12, 8, 0.78);
+	backdrop-filter: blur(3px);
+}
+
+/* The menu screens bring their own opaque background: it is replaced by the overlay's. */
+.menuOverlay > main {
+	background: none;
+}
+
 .gameContainer {
 	position: relative;
 	flex: 1;

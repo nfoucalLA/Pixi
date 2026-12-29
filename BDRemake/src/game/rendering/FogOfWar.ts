@@ -20,6 +20,8 @@ export interface FogOfWarOptions {
 	visionRadiusTiles: number;
 	/** Width, in tiles, of the fade between the fully visible zone and the fog. */
 	fadeTiles: number;
+	/** Revealed amount (0..1) of each cell, row by row. Owned by the caller so it outlives the fog. */
+	explored: Float32Array;
 }
 
 function createContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
@@ -68,7 +70,13 @@ export class FogOfWar {
 		this.exploredCanvas.height = rows;
 		this.exploredContext = createContext(this.exploredCanvas);
 		this.exploredImage = this.exploredContext.createImageData(columns, rows);
-		this.explored = new Float32Array(columns * rows);
+		this.explored = options.explored;
+
+		for (let index = 0; index < this.explored.length; index += 1) {
+			this.exploredImage.data[index * 4 + 3] = Math.round(this.explored[index] * 255);
+		}
+
+		this.exploredContext.putImageData(this.exploredImage, 0, 0);
 
 		this.texture = Texture.from(this.canvas);
 		this.sprite = new Sprite(this.texture);
