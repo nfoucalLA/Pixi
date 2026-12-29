@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 
+import { MAX_ZOOM_OUT_STEPS, PIXEL_SCALE, zoomForStep } from "./game/config/camera";
 import { Logo } from "./Logo";
 
 import styles from "./GameHeader.module.css";
@@ -11,7 +12,11 @@ interface GameHeaderProps {
 	diamondsCollected: number;
 	diamondsRequired: number;
 	score: number;
+	/** Number of zoom steps below the maximum zoom. */
+	zoomOutSteps: number;
 	restartDisabled: boolean;
+	onZoomIn: () => void;
+	onZoomOut: () => void;
 	onRestart: () => void;
 	onMenu: () => void;
 }
@@ -47,7 +52,10 @@ export function GameHeader({
 	diamondsCollected,
 	diamondsRequired,
 	score,
+	zoomOutSteps,
 	restartDisabled,
+	onZoomIn,
+	onZoomOut,
 	onRestart,
 	onMenu,
 }: GameHeaderProps) {
@@ -64,6 +72,21 @@ export function GameHeader({
 			</div>
 
 			<div className={styles.actions}>
+				<div className={styles.zoom}>
+					<button
+						type="button"
+						className={styles.button}
+						aria-label="Dézoomer"
+						disabled={zoomOutSteps >= MAX_ZOOM_OUT_STEPS}
+						onClick={blurAfter(onZoomOut)}
+					>
+						-
+					</button>
+					<span className={styles.zoomValue}>{Math.round((zoomForStep(zoomOutSteps) / PIXEL_SCALE) * 100)}%</span>
+					<button type="button" className={styles.button} aria-label="Zoomer" disabled={zoomOutSteps <= 0} onClick={blurAfter(onZoomIn)}>
+						+
+					</button>
+				</div>
 				<button type="button" className={styles.button} disabled={restartDisabled} onClick={blurAfter(onRestart)}>
 					Recommencer
 				</button>

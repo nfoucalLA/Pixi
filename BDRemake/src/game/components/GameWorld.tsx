@@ -3,7 +3,7 @@ import type { AnimatedSprite, Container, Graphics, Renderer, Ticker } from "pixi
 import type { Viewport } from "pixi-viewport";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { PIXEL_SCALE } from "@/game/config/camera";
+import { INTRO_START_ZOOM } from "@/game/config/camera";
 import { CellType, isSolidCell } from "@/game/config/CellType";
 import {
 	BACKGROUND_COLOR,
@@ -13,11 +13,14 @@ import {
 	EXIT_FLASH_COLORS,
 	EXIT_FLASH_SECONDS,
 	EXIT_FLASH_STEP_SECONDS,
+	FOG_FADE_TILES,
+	FOG_VISION_RADIUS_TILES,
 	INTRO_REVEAL_EASING_POWER,
 	INTRO_REVEAL_SECONDS,
 } from "@/game/config/gameRules";
 import type { GameSounds } from "@/game/audio/gameSounds";
 import { Keyboard } from "@/game/input/Keyboard";
+import { FogOfWar } from "@/game/rendering/FogOfWar";
 import { PlayerAnimator, type PlayerActivity } from "@/game/rendering/PlayerAnimator";
 import { TileLayer } from "@/game/rendering/TileLayer";
 import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
@@ -52,6 +55,10 @@ export interface GameWorldProps {
 	onDiamondCollected: () => void;
 	/** Called once, when the player is crushed. The game loop is stopped. */
 	onPlayerDied: (cause: DeathCause) => void;
+	/** Screen pixels per world pixel. */
+	zoom: number;
+	/** Hides the cave beyond the player's vision, and reveals it as the player explores. */
+	fogOfWar: boolean;
 }
 
 /**
@@ -72,6 +79,8 @@ export function GameWorld({
 	onLevelComplete,
 	onDiamondCollected,
 	onPlayerDied,
+	zoom,
+	fogOfWar,
 }: GameWorldProps) {
 	const { app } = useApplication();
 
@@ -80,6 +89,8 @@ export function GameWorld({
 	const { width: viewportWidth, height: viewportHeight } = screenSize;
 	const cameraRef = useRef<Viewport>(null);
 	const tileLayerHostRef = useRef<Container>(null);
+	const fogHostRef = useRef<Container>(null);
+	const fogRef = useRef<FogOfWar | null>(null);
 	const tileLayerRef = useRef<TileLayer | null>(null);
 	const caveTickAccumulatorRef = useRef(0);
 	const introElapsedRef = useRef<number | null>(null);
@@ -114,8 +125,6 @@ export function GameWorld({
 
 	const worldWidth = level.widthInTiles * level.tileSize;
 	const worldHeight = level.heightInTiles * level.tileSize;
-
-	const zoom = PIXEL_SCALE;
 
 	const worldSize = useMemo<Size>(
 		() => ({
@@ -170,7 +179,7 @@ export function GameWorld({
 	);
 
 	/*
-	 * Configure the camera: fixed pixel-art zoom, clamped to the world bounds.
+	 * Configure the camera: zoom set by the player, clamped to the world bounds.
 	 * No drag/wheel/pinch plugins are enabled, the camera only follows the player.
 	 */
 	useLayoutEffect(() => {
@@ -281,6 +290,33 @@ export function GameWorld({
 		};
 	}, [level, simulation, tileTextures, caveUncover]);
 
+	// The fog is drawn above the tiles and the player: it is the last child of the camera.
+	useLayoutEffect(() => {
+		const fogHost = fogHostRef.current;
+
+		if (!fogOfWar || !fogHost) {
+			return;
+		}
+
+		const fog = new FogOfWar({
+			columns: level.widthInTiles,
+			rows: level.heightInTiles,
+			tileSize: level.tileSize,
+			visionRadiusTiles: FOG_VISION_RADIUS_TILES,
+			fadeTiles: FOG_FADE_TILES,
+		});
+		fogHost.addChild(fog.sprite);
+		fogRef.current = fog;
+
+		const hitbox = player.getHitbox();
+		fog.update(hitbox.x + hitbox.width / 2, hitbox.y + hitbox.height / 2);
+
+		return () => {
+			fogRef.current = null;
+			fog.destroy();
+		};
+	}, [fogOfWar, level, player]);
+
 	/**
 	 * Draws the player hitbox around the local Graphics origin.
 	 * The Graphics world position is synchronized with the logical hitbox position during the game loop.
@@ -387,7 +423,7 @@ export function GameWorld({
 				return false;
 			}
 
-			return isSolidCell(cell) || (cell === CellType.Exit && !exitOpenRef.current);
+			return isSolidCell(cell);
 		},
 		[boulderPusher, player, simulation, updateTileCell],
 	);
@@ -434,13 +470,20 @@ export function GameWorld({
 				introElapsedRef.current = tileLayer.revealCells(targetCount) ? null : elapsed;
 				camera.alpha = Math.min(1, elapsed / CAVE_FADE_IN_SECONDS);
 
+				// Zoom in on the player while the cave is revealed (ease-out).
+				const zoomProgress = 1 - (1 - progress) ** 2;
+				camera.setZoom(INTRO_START_ZOOM + (zoom - INTRO_START_ZOOM) * zoomProgress);
+
 				if (introElapsedRef.current === null) {
 					sounds.caveUncover.stop();
 					playerSprite.visible = true;
 				}
 
 				// No input, timer or cave physics until the whole cave is uncovered.
-				updateCamera(camera, synchronizePlayerRendering(), ticker.deltaMS);
+				const introHitbox = synchronizePlayerRendering();
+
+				fogRef.current?.update(introHitbox.x + introHitbox.width / 2, introHitbox.y + introHitbox.height / 2);
+				updateCamera(camera, introHitbox, ticker.deltaMS);
 
 				return;
 			}
@@ -532,6 +575,7 @@ export function GameWorld({
 			 */
 			const playerHitbox = synchronizePlayerRendering();
 
+			fogRef.current?.update(playerHitbox.x + playerHitbox.width / 2, playerHitbox.y + playerHitbox.height / 2);
 			tileLayerRef.current?.updatePush(playerHitbox.x + playerHitbox.width / 2);
 
 			// The dig animation lasts while sliding into the dug cell; pushing against an obstacle is a run.
@@ -567,6 +611,7 @@ export function GameWorld({
 			updateCamera,
 			updateTileCell,
 			worldSize,
+			zoom,
 		],
 	);
 
@@ -590,6 +635,8 @@ export function GameWorld({
 
 			{/* Temporary hitbox debug display */}
 			{SHOW_PLAYER_HITBOX && <pixiGraphics ref={playerHitboxGraphicsRef} draw={drawPlayerHitbox} />}
+
+			<pixiContainer ref={fogHostRef} />
 		</pixiViewport>
 	);
 }

@@ -13,13 +13,14 @@ import { MainMenu } from "./menu/MainMenu";
 import { SettingsScreen } from "./menu/SettingsScreen";
 import { TitleScreen } from "./menu/TitleScreen";
 import { GameWorld } from "./game/components/GameWorld";
+import { MAX_ZOOM_OUT_STEPS, zoomForStep } from "./game/config/camera";
 import { caveLevels } from "./game/config/caveLevels";
 import { loadGameSounds, type GameSounds } from "./game/audio/gameSounds";
 import { useTitleTheme } from "./game/audio/useTitleTheme";
 import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/playerAnimations";
 import { BACKGROUND_COLOR, DEATH_FADE_SECONDS, DEATH_MESSAGE_SECONDS, POINTS_PER_DIAMOND, STARTING_LIVES } from "./game/config/gameRules";
 import { recordDeath } from "./game/persistence/deathStats";
-import { loadVolume, saveVolume } from "./game/persistence/settings";
+import { loadFogOfWar, loadVolume, saveFogOfWar, saveVolume } from "./game/persistence/settings";
 import { addScore } from "./game/simulation/scoring";
 import { loadTileTextures, type TileTextures } from "./game/rendering/tileTextures";
 import type { DeathCause, GameStats, PlayerProgress } from "./game/types";
@@ -41,6 +42,7 @@ export default function App() {
 	// The title screen comes first: browsers block audio until a user gesture.
 	const [screen, setScreen] = useState<Screen>("title");
 	const [volume, setVolume] = useState(loadVolume);
+	const [fogOfWar, setFogOfWar] = useState(loadFogOfWar);
 	const [levelIndex, setLevelIndex] = useState(0);
 	const level = caveLevels[levelIndex];
 	const [stats, setStats] = useState<GameStats>({ diamondsCollected: 0, secondsLeft: level.timeLimit });
@@ -48,7 +50,11 @@ export default function App() {
 	const [death, setDeath] = useState<DeathState | null>(null);
 	// Changing the attempt remounts the cave, which restarts it from scratch.
 	const [attempt, setAttempt] = useState(0);
+	const [zoomOutSteps, setZoomOutSteps] = useState(0);
 	const gameContainerRef = useRef<HTMLDivElement>(null);
+
+	const zoomIn = useCallback(() => setZoomOutSteps((steps) => Math.max(0, steps - 1)), []);
+	const zoomOut = useCallback(() => setZoomOutSteps((steps) => Math.min(MAX_ZOOM_OUT_STEPS, steps + 1)), []);
 
 	const goToNextLevel = useCallback(() => setLevelIndex((index) => (index + 1) % caveLevels.length), []);
 	const onDiamondCollected = useCallback(() => setProgress((current) => addScore(current, POINTS_PER_DIAMOND)), []);
@@ -131,6 +137,11 @@ export default function App() {
 		saveVolume(next);
 	}, []);
 
+	const changeFogOfWar = useCallback((enabled: boolean) => {
+		setFogOfWar(enabled);
+		saveFogOfWar(enabled);
+	}, []);
+
 	const startNewGame = useCallback(() => {
 		setProgress({ lives: STARTING_LIVES, score: 0 });
 		setLevelIndex(0);
@@ -167,7 +178,15 @@ export default function App() {
 	}
 
 	if (screen === "settings") {
-		return <SettingsScreen volume={volume} onVolumeChange={changeVolume} onBack={goToMenu} />;
+		return (
+			<SettingsScreen
+				volume={volume}
+				onVolumeChange={changeVolume}
+				fogOfWar={fogOfWar}
+				onFogOfWarChange={changeFogOfWar}
+				onBack={goToMenu}
+			/>
+		);
 	}
 
 	if (screen === "credits") {
@@ -183,7 +202,10 @@ export default function App() {
 				diamondsCollected={stats.diamondsCollected}
 				diamondsRequired={level.diamondsRequired}
 				score={progress.score}
+				zoomOutSteps={zoomOutSteps}
 				restartDisabled={death !== null}
+				onZoomIn={zoomIn}
+				onZoomOut={zoomOut}
 				onRestart={restartLevel}
 				onMenu={goToMenu}
 			/>
@@ -208,6 +230,8 @@ export default function App() {
 							onLevelComplete={goToNextLevel}
 							onDiamondCollected={onDiamondCollected}
 							onPlayerDied={onPlayerDied}
+							zoom={zoomForStep(zoomOutSteps)}
+							fogOfWar={fogOfWar}
 							{...assets}
 						/>
 					)}

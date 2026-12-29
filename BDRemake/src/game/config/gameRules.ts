@@ -2,7 +2,7 @@
 export const DEFAULT_TIME_LIMIT_SECONDS = 120;
 
 /** Duration of the random cell reveal played before the cave starts. */
-export const INTRO_REVEAL_SECONDS = 2;
+export const INTRO_REVEAL_SECONDS = 2.5;
 
 /** Higher values reveal more cells at the start and slow down more toward the end. */
 export const INTRO_REVEAL_EASING_POWER = 0.8;
@@ -40,3 +40,7 @@ export const DEATH_MESSAGE_SECONDS = 2;
 
 /** Time the death banner takes to fade out once the cave restarts. */
 export const DEATH_FADE_SECONDS = 1;
+
+/** Fog of war option: how far the player sees, and how wide the fade at the edge of that zone is, in tiles. */
+export const FOG_VISION_RADIUS_TILES = 5;
+export const FOG_FADE_TILES = 3.5;

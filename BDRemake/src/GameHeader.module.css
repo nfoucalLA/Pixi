@@ -43,6 +43,21 @@
 	margin-left: auto;
 }
 
+.zoom {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-right: 12px;
+}
+
+.zoomValue {
+	min-width: 4ch;
+	font-size: 0.625rem;
+	text-align: center;
+	color: #d6b45a;
+	font-variant-numeric: tabular-nums;
+}
+
 .button {
 	padding: 8px 12px;
 	border: 2px solid #d6b45a;
