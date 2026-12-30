@@ -8,6 +8,7 @@ import { Viewport } from "pixi-viewport";
 
 import { DeathOverlay, type DeathState } from "./DeathOverlay";
 import { GameHeader } from "./GameHeader";
+import { CaveSelectScreen } from "./menu/CaveSelectScreen";
 import { CreditsScreen } from "./menu/CreditsScreen";
 import { MainMenu } from "./menu/MainMenu";
 import { SettingsScreen } from "./menu/SettingsScreen";
@@ -20,10 +21,11 @@ import { useTitleTheme } from "./game/audio/useTitleTheme";
 import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/playerAnimations";
 import { BACKGROUND_COLOR, DEATH_FADE_SECONDS, DEATH_MESSAGE_SECONDS, POINTS_PER_DIAMOND, STARTING_LIVES } from "./game/config/gameRules";
 import { recordDeath } from "./game/persistence/deathStats";
+import { loadSaveGame, persistSaveGame, recordCaveResult, withCampaign } from "./game/persistence/saveGame";
 import { loadFogOfWar, loadMuted, loadVolume, saveFogOfWar, saveMuted, saveVolume } from "./game/persistence/settings";
 import { addScore } from "./game/simulation/scoring";
 import { loadTileTextures, type TileTextures } from "./game/rendering/tileTextures";
-import type { DeathCause, GameStats, PlayerProgress } from "./game/types";
+import type { CaveResult, DeathCause, GameStats, PlayerProgress } from "./game/types";
 
 import styles from "./App.module.css";
 
@@ -35,7 +37,12 @@ interface GameAssets {
 	tileTextures: TileTextures;
 }
 
-type Screen = "title" | "menu" | "settings" | "credits" | "game";
+type Screen = "title" | "menu" | "caves" | "settings" | "credits" | "game";
+
+/** The campaign carries its progress over from cave to cave; a replayed cave is a standalone run. */
+type GameMode = "campaign" | "replay";
+
+const NEW_CAMPAIGN = { levelIndex: 0, lives: STARTING_LIVES, score: 0 } as const;
 
 export default function App() {
 	const [assets, setAssets] = useState<GameAssets | null>(null);
@@ -45,6 +52,8 @@ export default function App() {
 	const [muted, setMuted] = useState(loadMuted);
 	const [fogOfWar, setFogOfWar] = useState(loadFogOfWar);
 	const [hasGameInProgress, setHasGameInProgress] = useState(false);
+	const [save, setSave] = useState(loadSaveGame);
+	const [mode, setMode] = useState<GameMode>("campaign");
 	const [levelIndex, setLevelIndex] = useState(0);
 	const level = caveLevels[levelIndex];
 	const [stats, setStats] = useState<GameStats>({ diamondsCollected: 0, secondsLeft: level.timeLimit });
@@ -60,7 +69,31 @@ export default function App() {
 	const zoomIn = useCallback(() => setZoomOutSteps((steps) => Math.max(0, steps - 1)), []);
 	const zoomOut = useCallback(() => setZoomOutSteps((steps) => Math.min(MAX_ZOOM_OUT_STEPS, steps + 1)), []);
 
-	const goToNextLevel = useCallback(() => setLevelIndex((index) => (index + 1) % caveLevels.length), []);
+	useEffect(() => persistSaveGame(save), [save]);
+
+	const onLevelComplete = useCallback(
+		(result: CaveResult) => {
+			const nextLevelIndex = (levelIndex + 1) % caveLevels.length;
+
+			setSave((current) => {
+				const updated = recordCaveResult(current, levelIndex, level.id, result, caveLevels.length);
+
+				return mode === "campaign" ? withCampaign(updated, { levelIndex: nextLevelIndex, ...progress }) : updated;
+			});
+
+			if (mode === "replay") {
+				// A replayed cave ends back on the cave list, which shows the updated record.
+				setHasGameInProgress(false);
+				setScreen("caves");
+
+				return;
+			}
+
+			setLevelIndex(nextLevelIndex);
+		},
+		[level.id, levelIndex, mode, progress],
+	);
+
 	const onDiamondCollected = useCallback(() => setProgress((current) => addScore(current, POINTS_PER_DIAMOND)), []);
 
 	const onPlayerDied = useCallback(
@@ -71,9 +104,16 @@ export default function App() {
 				setProgress((current) => ({ ...current, lives: current.lives - 1 }));
 			}
 
+			// Saved right away so that reloading the page does not give the lives back.
+			if (mode === "campaign") {
+				const checkpoint = gameOver ? NEW_CAMPAIGN : { levelIndex, lives: progress.lives - 1, score: progress.score };
+
+				setSave((current) => withCampaign(current, checkpoint));
+			}
+
 			setDeath({ cause, total: recordDeath(cause)[cause], gameOver, fading: false });
 		},
-		[progress.lives],
+		[levelIndex, mode, progress.lives, progress.score],
 	);
 
 	// After a death, the banner stays a moment, then fades out; the cave restarts once it is gone.
@@ -100,7 +140,10 @@ export default function App() {
 		const timer = window.setTimeout(() => {
 			if (isGameOver) {
 				setProgress({ lives: STARTING_LIVES, score: 0 });
-				setLevelIndex(0);
+
+				if (mode === "campaign") {
+					setLevelIndex(0);
+				}
 			}
 
 			setAttempt((current) => current + 1);
@@ -108,7 +151,7 @@ export default function App() {
 		}, DEATH_FADE_SECONDS * 1000);
 
 		return () => window.clearTimeout(timer);
-	}, [isFadingOut, isGameOver, isPaused]);
+	}, [isFadingOut, isGameOver, isPaused, mode]);
 
 	// Game over: Enter or Space starts a new game.
 	const isWaitingForRestart = isGameOver && !isFadingOut && !isPaused;
@@ -151,16 +194,32 @@ export default function App() {
 		saveFogOfWar(enabled);
 	}, []);
 
-	const startNewGame = useCallback(() => {
-		setProgress({ lives: STARTING_LIVES, score: 0 });
-		setLevelIndex(0);
+	const startRun = useCallback((nextMode: GameMode, nextLevelIndex: number, nextProgress: PlayerProgress) => {
+		setMode(nextMode);
+		setProgress(nextProgress);
+		setLevelIndex(nextLevelIndex);
 		setDeath(null);
 		setAttempt((current) => current + 1);
 		setHasGameInProgress(true);
 		setScreen("game");
 	}, []);
 
-	const continueGame = useCallback(() => setScreen("game"), []);
+	const startNewGame = useCallback(() => {
+		setSave((current) => withCampaign(current, NEW_CAMPAIGN));
+		startRun("campaign", 0, { lives: STARTING_LIVES, score: 0 });
+	}, [startRun]);
+
+	const resumeCampaign = useCallback(() => {
+		const { campaign } = save;
+
+		if (campaign) {
+			startRun("campaign", campaign.levelIndex % caveLevels.length, { lives: campaign.lives, score: campaign.score });
+		}
+	}, [save, startRun]);
+
+	const startReplay = useCallback((index: number) => startRun("replay", index, { lives: STARTING_LIVES, score: 0 }), [startRun]);
+
+	const returnToGame = useCallback(() => setScreen("game"), []);
 
 	const restartLevel = useCallback(() => {
 		setDeath(null);
@@ -204,7 +263,7 @@ export default function App() {
 	}, []);
 
 	// The theme starts at the first menu (after the title screen's key press, which unlocks audio) and ends with the game.
-	useTitleTheme(assets?.sounds.titleTheme, screen === "menu" || screen === "settings" || screen === "credits");
+	useTitleTheme(assets?.sounds.titleTheme, screen === "menu" || screen === "caves" || screen === "settings" || screen === "credits");
 
 	if (screen === "title") {
 		return <TitleScreen onStart={returnToMenu} />;
@@ -215,10 +274,24 @@ export default function App() {
 	if (screen === "menu") {
 		menuScreen = (
 			<MainMenu
-				onContinue={hasGameInProgress ? continueGame : undefined}
+				onContinue={hasGameInProgress ? returnToGame : save.campaign ? resumeCampaign : undefined}
+				onResumeCampaign={hasGameInProgress && mode === "replay" && save.campaign ? resumeCampaign : undefined}
+				onClose={hasGameInProgress ? returnToGame : undefined}
 				onNewGame={startNewGame}
+				onReplayCave={() => setScreen("caves")}
 				onSettings={() => setScreen("settings")}
 				onCredits={() => setScreen("credits")}
+			/>
+		);
+	}
+
+	if (screen === "caves") {
+		menuScreen = (
+			<CaveSelectScreen
+				caves={caveLevels.slice(0, save.unlockedCaves)}
+				records={save.records}
+				onSelect={startReplay}
+				onBack={returnToMenu}
 			/>
 		);
 	}
@@ -282,7 +355,7 @@ export default function App() {
 								level={level}
 								paused={isPaused}
 								onStatsChange={setStats}
-								onLevelComplete={goToNextLevel}
+								onLevelComplete={onLevelComplete}
 								onDiamondCollected={onDiamondCollected}
 								onPlayerDied={onPlayerDied}
 								zoom={zoomForStep(zoomOutSteps)}

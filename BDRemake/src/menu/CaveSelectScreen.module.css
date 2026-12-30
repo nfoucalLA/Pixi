@@ -1,0 +1,11 @@
+/* Doubled selector: wins over the base `.menu` width whatever the stylesheet order. */
+.list.list {
+	width: min(100%, 960px);
+	max-height: 60vh;
+	overflow-y: auto;
+}
+
+.stats {
+	font-size: 0.75rem;
+	color: #9aa59a;
+}

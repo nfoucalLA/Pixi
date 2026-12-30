@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import styles from "./MenuList.module.css";
 
@@ -11,8 +11,13 @@ export interface MenuItem {
 	onAdjust?: (direction: -1 | 1) => void;
 }
 
-export function MenuList({ items, onBack }: { items: readonly MenuItem[]; onBack?: () => void }) {
+export function MenuList({ items, onBack, className }: { items: readonly MenuItem[]; onBack?: () => void; className?: string }) {
 	const [selected, setSelected] = useState(0);
+	const listRef = useRef<HTMLUListElement>(null);
+
+	useEffect(() => {
+		listRef.current?.children[selected]?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {
@@ -55,7 +60,7 @@ export function MenuList({ items, onBack }: { items: readonly MenuItem[]; onBack
 	}, [items, selected, onBack]);
 
 	return (
-		<ul className={styles.menu}>
+		<ul ref={listRef} className={clsx(styles.menu, className)}>
 			{items.map((item, index) => (
 				<li key={item.label}>
 					<button

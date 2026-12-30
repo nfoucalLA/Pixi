@@ -21,6 +21,15 @@ export interface GameStats {
 	readonly secondsLeft: number;
 }
 
+/** What the player achieved in a completed cave. Times are in seconds since the cave started (intro and pauses excluded). */
+export interface CaveResult {
+	readonly diamondsCollected: number;
+	/** When the exit opened. */
+	readonly exitUnlockedSeconds: number;
+	/** When the player entered the exit. */
+	readonly completionSeconds: number;
+}
+
 export type DeathCause = "boulder" | "diamond";
 
 /** Progress kept from one cave to the next. */

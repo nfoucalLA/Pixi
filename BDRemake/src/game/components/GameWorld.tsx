@@ -27,7 +27,7 @@ import type { PlayerAnimations } from "@/game/rendering/playerAnimations";
 import { applyLevelColors, type TileTextures } from "@/game/rendering/tileTextures";
 import { CAVE_TICK_SECONDS, CaveSimulation } from "@/game/simulation/CaveSimulation";
 import { BoulderPusher } from "@/game/simulation/BoulderPusher";
-import type { DeathCause, GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
+import type { CaveResult, DeathCause, GameStats, LevelDefinition, Rectangle, Size } from "@/game/types";
 import { Player, type GridCell } from "./Player";
 import { PLAYER_DEFINITION } from "./playerDefinition";
 
@@ -50,7 +50,7 @@ export interface GameWorldProps {
 	/** Called only when a displayed value (diamonds, whole seconds left) changes. */
 	onStatsChange: (stats: GameStats) => void;
 	/** Called once, when the player enters the opened exit. */
-	onLevelComplete: () => void;
+	onLevelComplete: (result: CaveResult) => void;
 	/** Called each time the player collects a diamond. */
 	onDiamondCollected: () => void;
 	/** Called once, when the player is crushed. The game loop is stopped. */
@@ -103,6 +103,9 @@ export function GameWorld({
 	const playerDeadRef = useRef(false);
 	const diamondsCollectedRef = useRef(0);
 	const timeRemainingRef = useRef(level.timeLimit);
+	// Play time since the intro ended, unlike the countdown it is not clamped at zero.
+	const elapsedSecondsRef = useRef(0);
+	const exitUnlockedSecondsRef = useRef(0);
 	const reportedStatsRef = useRef<GameStats | null>(null);
 	const playerSpriteRef = useRef<AnimatedSprite>(null);
 	const playerHitboxGraphicsRef = useRef<Graphics>(null);
@@ -410,6 +413,7 @@ export function GameWorld({
 	useLayoutEffect(() => {
 		diamondsCollectedRef.current = 0;
 		timeRemainingRef.current = DEFAULT_TIME_LIMIT_SECONDS;
+		elapsedSecondsRef.current = 0;
 		reportedStatsRef.current = null;
 		publishStats();
 	}, [simulation, publishStats]);
@@ -549,10 +553,12 @@ export function GameWorld({
 			}
 
 			timeRemainingRef.current = Math.max(0, timeRemainingRef.current - deltaSeconds);
+			elapsedSecondsRef.current += deltaSeconds;
 			publishStats();
 
 			if (!exitOpenRef.current && diamondsCollectedRef.current >= level.diamondsRequired) {
 				exitOpenRef.current = true;
+				exitUnlockedSecondsRef.current = elapsedSecondsRef.current;
 				flashElapsedRef.current = 0;
 				tileLayerRef.current?.openExit();
 			}
@@ -570,7 +576,11 @@ export function GameWorld({
 
 			if (exitOpenRef.current && simulation.cells[playerCell.row]?.[playerCell.column] === CellType.Exit) {
 				levelCompleteRef.current = true;
-				onLevelComplete();
+				onLevelComplete({
+					diamondsCollected: diamondsCollectedRef.current,
+					exitUnlockedSeconds: exitUnlockedSecondsRef.current,
+					completionSeconds: elapsedSecondsRef.current,
+				});
 
 				return;
 			}
