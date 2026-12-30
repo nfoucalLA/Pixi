@@ -1,6 +1,5 @@
 import { Assets, Texture } from "pixi.js";
 
-import diamondUrl from "@/assets/sprites/diamond.png";
 import dirtUrl from "@/assets/sprites/dirt.png";
 import rockUrl from "@/assets/sprites/rock.png";
 import wallUrl from "@/assets/sprites/wall.png";
@@ -92,9 +91,9 @@ export function applyLevelColors(textures: TileTextures, level: Pick<LevelDefini
 }
 
 export async function loadTileTextures(): Promise<TileTextures> {
-	const [dirt, wall, rock, diamond] = await Promise.all([dirtUrl, wallUrl, rockUrl, diamondUrl].map((url) => Assets.load<Texture>(url)));
+	const [dirt, wall, rock] = await Promise.all([dirtUrl, wallUrl, rockUrl].map((url) => Assets.load<Texture>(url)));
 
-	for (const texture of [dirt, wall, rock, diamond]) {
+	for (const texture of [dirt, wall, rock]) {
 		texture.source.scaleMode = "nearest";
 	}
 
@@ -103,6 +102,5 @@ export async function loadTileTextures(): Promise<TileTextures> {
 		[CellType.Wall]: wall,
 		[CellType.MagicWall]: wall,
 		[CellType.Boulder]: rock,
-		[CellType.Diamond]: diamond,
 	};
 }

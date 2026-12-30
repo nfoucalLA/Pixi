@@ -1,6 +1,7 @@
 import { Container, Sprite, Texture } from "pixi.js";
 
 import { CellType } from "@/game/config/CellType";
+import { DiamondAnimation } from "./DiamondAnimation";
 import type { TileTextures } from "./tileTextures";
 
 /** Flat-colored stand-ins for cell types that have no sprite yet. */
@@ -16,6 +17,8 @@ const TINTS: Partial<Record<CellType, number>> = {
 };
 
 const EXIT_BLINK_PERIOD_SECONDS = 1.2;
+
+const DEFAULT_DIAMOND_COLOR = 0x8c56cc;
 
 /** A sprite sliding from one cell position to another during a cave tick. */
 interface TileMotion {
@@ -50,16 +53,19 @@ export class TileLayer {
 	private readonly cells: readonly (readonly CellType[])[];
 	private readonly tileSize: number;
 	private readonly textures: TileTextures;
+	private readonly diamondAnimation: DiamondAnimation;
 	private revealOrder: number[] = [];
 	private revealedCount = 0;
 	private exitOpen = false;
 	private exitSprites: Sprite[] = [];
 	private exitBlinkTime = 0;
 
-	constructor(cells: readonly (readonly CellType[])[], tileSize: number, textures: TileTextures) {
+	/** `diamondColor` is the main hue of the animated diamonds, usually the dirt color of the cave. */
+	constructor(cells: readonly (readonly CellType[])[], tileSize: number, textures: TileTextures, diamondColor = DEFAULT_DIAMOND_COLOR) {
 		this.cells = cells;
 		this.tileSize = tileSize;
-		this.textures = textures;
+		this.diamondAnimation = new DiamondAnimation(diamondColor);
+		this.textures = { ...textures, [CellType.Diamond]: this.diamondAnimation.texture };
 
 		for (let row = 0; row < cells.length; row += 1) {
 			const spriteRow: Sprite[] = [];
@@ -171,6 +177,11 @@ export class TileLayer {
 		}
 	}
 
+	/** Advances the color animation shared by all the diamonds. */
+	public updateDiamonds(deltaSeconds: number): void {
+		this.diamondAnimation.update(deltaSeconds);
+	}
+
 	public updateExitBlink(deltaSeconds: number): void {
 		if (this.exitSprites.length === 0) {
 			return;
@@ -262,5 +273,6 @@ export class TileLayer {
 
 	public destroy(): void {
 		this.container.destroy({ children: true });
+		this.diamondAnimation.destroy();
 	}
 }

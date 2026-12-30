@@ -34,7 +34,7 @@ import { PLAYER_DEFINITION } from "./playerDefinition";
 // DEBUG: Show player hitbox for debugging purposes.
 const SHOW_PLAYER_HITBOX = false;
 
-const FOOTSTEP_VOLUME = 0.15;
+const FOOTSTEP_VOLUME = 0.25;
 const DIAMOND_PICKUP_VOLUME = 0.5;
 const CAVE_UNCOVER_VOLUME = 0.5;
 
@@ -63,6 +63,13 @@ export interface GameWorldProps {
 	paused: boolean;
 }
 
+/** @pixi/react can render children before `app.init()` has resolved, when the Application re-renders during init. */
+export function GameWorld(props: GameWorldProps) {
+	const { isInitialised } = useApplication();
+
+	return isInitialised ? <GameWorldScene {...props} /> : null;
+}
+
 /**
  * Game world component.
  *
@@ -72,7 +79,7 @@ export interface GameWorldProps {
  * Pixi objects are updated from the logical state and are used only
  * for rendering.
  */
-export function GameWorld({
+function GameWorldScene({
 	level,
 	playerAnimations,
 	sounds,
@@ -281,7 +288,7 @@ export function GameWorld({
 			return;
 		}
 
-		const tileLayer = new TileLayer(simulation.cells, level.tileSize, applyLevelColors(tileTextures, level));
+		const tileLayer = new TileLayer(simulation.cells, level.tileSize, applyLevelColors(tileTextures, level), level.dirtColor);
 		tileLayerHost.addChild(tileLayer.container);
 		tileLayerRef.current = tileLayer;
 		caveTickAccumulatorRef.current = 0;
@@ -486,6 +493,8 @@ export function GameWorld({
 
 			const introElapsed = introElapsedRef.current;
 			const tileLayer = tileLayerRef.current;
+
+			tileLayer?.updateDiamonds(deltaSeconds);
 
 			if (introElapsed !== null && tileLayer) {
 				const elapsed = introElapsed + deltaSeconds;
