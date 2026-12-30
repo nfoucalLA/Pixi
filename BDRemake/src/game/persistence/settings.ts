@@ -1,8 +1,27 @@
 const STORAGE_KEY = "bdremake.volume";
 const FOG_OF_WAR_STORAGE_KEY = "bdremake.fogOfWar";
 const MUTED_STORAGE_KEY = "bdremake.muted";
+const CONTROL_SCHEME_STORAGE_KEY = "bdremake.controlScheme";
 
 export const DEFAULT_VOLUME = 1;
+
+export type ControlScheme = "keyboard" | "gamepad";
+
+export function loadControlScheme(): ControlScheme {
+	try {
+		return localStorage.getItem(CONTROL_SCHEME_STORAGE_KEY) === "gamepad" ? "gamepad" : "keyboard";
+	} catch {
+		return "keyboard";
+	}
+}
+
+export function saveControlScheme(scheme: ControlScheme): void {
+	try {
+		localStorage.setItem(CONTROL_SCHEME_STORAGE_KEY, scheme);
+	} catch {
+		// Storage can be unavailable or full: the setting is then only kept for this session.
+	}
+}
 
 export function loadMuted(): boolean {
 	try {

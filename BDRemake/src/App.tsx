@@ -14,6 +14,7 @@ import { MainMenu } from "./menu/MainMenu";
 import { SettingsScreen } from "./menu/SettingsScreen";
 import { TitleScreen } from "./menu/TitleScreen";
 import { GameWorld } from "./game/components/GameWorld";
+import { ControlSchemeContext, useGamepadActions } from "./game/input/useGamepadActions";
 import { MAX_ZOOM_OUT_STEPS, zoomForStep } from "./game/config/camera";
 import { caveLevels } from "./game/config/caveLevels";
 import { loadGameSounds, type GameSounds } from "./game/audio/gameSounds";
@@ -22,7 +23,17 @@ import { loadPlayerAnimations, type PlayerAnimations } from "./game/rendering/pl
 import { BACKGROUND_COLOR, DEATH_FADE_SECONDS, DEATH_MESSAGE_SECONDS, POINTS_PER_DIAMOND, STARTING_LIVES } from "./game/config/gameRules";
 import { recordDeath } from "./game/persistence/deathStats";
 import { loadSaveGame, persistSaveGame, recordCaveResult, withCampaign } from "./game/persistence/saveGame";
-import { loadFogOfWar, loadMuted, loadVolume, saveFogOfWar, saveMuted, saveVolume } from "./game/persistence/settings";
+import {
+	loadControlScheme,
+	loadFogOfWar,
+	loadMuted,
+	loadVolume,
+	saveControlScheme,
+	saveFogOfWar,
+	saveMuted,
+	saveVolume,
+	type ControlScheme,
+} from "./game/persistence/settings";
 import { addScore } from "./game/simulation/scoring";
 import { loadTileTextures, type TileTextures } from "./game/rendering/tileTextures";
 import type { CaveResult, DeathCause, GameStats, PlayerProgress } from "./game/types";
@@ -45,6 +56,26 @@ type GameMode = "campaign" | "replay";
 const NEW_CAMPAIGN = { levelIndex: 0, lives: STARTING_LIVES, score: 0 } as const;
 
 export default function App() {
+	const [controlScheme, setControlScheme] = useState(loadControlScheme);
+
+	const changeControlScheme = useCallback((scheme: ControlScheme) => {
+		setControlScheme(scheme);
+		saveControlScheme(scheme);
+	}, []);
+
+	return (
+		<ControlSchemeContext value={controlScheme}>
+			<Game controlScheme={controlScheme} onControlSchemeChange={changeControlScheme} />
+		</ControlSchemeContext>
+	);
+}
+
+interface GameProps {
+	controlScheme: ControlScheme;
+	onControlSchemeChange: (scheme: ControlScheme) => void;
+}
+
+function Game({ controlScheme, onControlSchemeChange }: GameProps) {
 	const [assets, setAssets] = useState<GameAssets | null>(null);
 	// The title screen comes first: browsers block audio until a user gesture.
 	const [screen, setScreen] = useState<Screen>("title");
@@ -256,6 +287,14 @@ export default function App() {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [screen, pauseToMenu]);
 
+	useGamepadActions(controlScheme === "gamepad" && screen === "game", (action) => {
+		if (action === "start") {
+			pauseToMenu();
+		} else if (action === "confirm" && isWaitingForRestart) {
+			setDeath((current) => current && { ...current, fading: true });
+		}
+	});
+
 	useEffect(() => {
 		void Promise.all([loadPlayerAnimations(), loadGameSounds(), loadTileTextures()]).then(([playerAnimations, sounds, tileTextures]) =>
 			setAssets({ playerAnimations, sounds, tileTextures }),
@@ -303,6 +342,8 @@ export default function App() {
 				onVolumeChange={changeVolume}
 				fogOfWar={fogOfWar}
 				onFogOfWarChange={changeFogOfWar}
+				controlScheme={controlScheme}
+				onControlSchemeChange={onControlSchemeChange}
 				onBack={returnToMenu}
 			/>
 		);
@@ -360,6 +401,7 @@ export default function App() {
 								onPlayerDied={onPlayerDied}
 								zoom={zoomForStep(zoomOutSteps)}
 								fogOfWar={fogOfWar}
+								controlScheme={controlScheme}
 								{...assets}
 							/>
 						)}

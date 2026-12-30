@@ -19,7 +19,9 @@ import {
 	INTRO_REVEAL_SECONDS,
 } from "@/game/config/gameRules";
 import type { GameSounds } from "@/game/audio/gameSounds";
+import { GamepadInput } from "@/game/input/GamepadInput";
 import { Keyboard } from "@/game/input/Keyboard";
+import type { ControlScheme } from "@/game/persistence/settings";
 import { FogOfWar } from "@/game/rendering/FogOfWar";
 import { PlayerAnimator, type PlayerActivity } from "@/game/rendering/PlayerAnimator";
 import { TileLayer } from "@/game/rendering/TileLayer";
@@ -59,6 +61,8 @@ export interface GameWorldProps {
 	zoom: number;
 	/** Hides the cave beyond the player's vision, and reveals it as the player explores. */
 	fogOfWar: boolean;
+	/** Input device driving the player. */
+	controlScheme: ControlScheme;
 	/** Stops the game loop (and the intro sound) while a menu is shown over the game. */
 	paused: boolean;
 }
@@ -90,6 +94,7 @@ function GameWorldScene({
 	onPlayerDied,
 	zoom,
 	fogOfWar,
+	controlScheme,
 	paused,
 }: GameWorldProps) {
 	const { app } = useApplication();
@@ -121,6 +126,9 @@ function GameWorldScene({
 	const lastPlayerCellRef = useRef<GridCell>({ column: -1, row: -1 });
 
 	const keyboard = useMemo(() => new Keyboard(), []);
+	const gamepad = useMemo(() => new GamepadInput(), []);
+	const input = controlScheme === "gamepad" ? gamepad : keyboard;
+
 	const boulderPusher = useMemo(() => new BoulderPusher(), []);
 
 	// Mutable copy of the level map: the cave state changes while playing.
@@ -524,7 +532,7 @@ function GameWorldScene({
 				return;
 			}
 
-			const movementDirection = keyboard.getMovementDirection();
+			const movementDirection = input.getMovementDirection();
 
 			boulderPusher.beginFrame(deltaSeconds);
 
@@ -636,8 +644,8 @@ function GameWorldScene({
 			boulderPusher,
 			isBlocked,
 			isOccupiedByPlayer,
+			input,
 			isPlayerCell,
-			keyboard,
 			level.diamondsRequired,
 			onLevelComplete,
 			onDiamondCollected,

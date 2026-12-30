@@ -1,5 +1,7 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+
+import { ControlSchemeContext, useGamepadActions, type GamepadAction } from "@/game/input/useGamepadActions";
 
 import styles from "./MenuList.module.css";
 
@@ -18,6 +20,32 @@ export function MenuList({ items, onBack, className }: { items: readonly MenuIte
 	useEffect(() => {
 		listRef.current?.children[selected]?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
+
+	const controlScheme = useContext(ControlSchemeContext);
+
+	useGamepadActions(controlScheme === "gamepad", (action: GamepadAction) => {
+		switch (action) {
+			case "up":
+				setSelected((index) => (index - 1 + items.length) % items.length);
+				break;
+			case "down":
+				setSelected((index) => (index + 1) % items.length);
+				break;
+			case "left":
+				items[selected].onAdjust?.(-1);
+				break;
+			case "right":
+				items[selected].onAdjust?.(1);
+				break;
+			case "confirm":
+				items[selected].onSelect();
+				break;
+			case "back":
+			case "start":
+				onBack?.();
+				break;
+		}
+	});
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {
